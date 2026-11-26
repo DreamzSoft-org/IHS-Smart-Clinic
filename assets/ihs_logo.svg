@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="IHS circle logo">
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B9FFF4"/>
+      <stop offset="1" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#B9FFF4" stroke-width="6" opacity="0.22"/>
+  <circle cx="256" cy="256" r="150" fill="#FFFFFF" stroke="url(#ring)" stroke-width="7"/>
+  <text x="256" y="274" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="112" font-weight="800" letter-spacing="4" fill="#073B63">IHS</text>
+  <path d="M184 322 A88 88 0 0 0 328 322" fill="none" stroke="#0FB9B1" stroke-width="9" stroke-linecap="round"/>
+</svg>

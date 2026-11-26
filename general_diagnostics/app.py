@@ -277,7 +277,8 @@ if __name__ == "__main__":
     st.set_page_config(
         page_title="Smart Clinic Diagnostic Agent",
         page_icon="🏥",
-        layout="wide"
+        layout="wide",
+        initial_sidebar_state="expanded"
     )
 
 
@@ -2637,10 +2638,7 @@ def main():
             }
 
             .stApp {
-                background:
-                    radial-gradient(1200px 500px at 10% -5%, #eef1ff 0%, rgba(238,241,255,0) 60%),
-                    radial-gradient(1000px 500px at 100% 0%, #e7fbfd 0%, rgba(231,251,253,0) 55%),
-                    var(--page);
+                background: #ffffff;
             }
 
             .block-container {

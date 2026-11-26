@@ -28,6 +28,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import streamlit as st
+from dotenv import load_dotenv
 import streamlit.components.v1 as components
 
 _BRIDGE_DIR = Path(__file__).resolve().parent
@@ -48,6 +49,17 @@ _INIT_LOCK = threading.Lock()
 # --- environment / credentials ------------------------------------------------
 
 def _ensure_cloud_env() -> None:
+    # Streamlit keeps empty placeholder provider keys in os.environ from
+    # secrets.toml. python-dotenv's default override=False skips keys that
+    # already exist even when empty, so fill only the empty ones explicitly.
+    try:
+        from dotenv import dotenv_values
+        _local_env = dotenv_values(_CHATBOT_DIR / ".env")
+    except Exception:
+        _local_env = {}
+    for key, value in _local_env.items():
+        if value and not (os.environ.get(key) or "").strip():
+            os.environ[key] = str(value).strip()
     try:
         cfg = st.secrets.get("google_config", {})
     except Exception:

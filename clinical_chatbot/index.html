@@ -205,7 +205,7 @@
         </div>
         <div>
           <h1 class="text-sm font-bold display leading-none">🧠 SMART CDSS · Care Assistant</h1>
-          <p class="text-xs" style="color:var(--ink-soft);">Symptom Checker · Medication · Appointments</p>
+          <p class="text-xs" style="color:var(--ink-soft);">Symptom Checker · Medication · Health Guidance</p>
         </div>
       </div>
       <div class="flex items-center gap-3 text-sm">
@@ -913,7 +913,7 @@
         const what = needsNote && needsRenewal
           ? 'a prescription renewal and a medical note'
           : (needsNote ? 'a medical note' : 'a prescription renewal');
-        addBotMessage(`Got it — you need ${what}. Let's get that scheduled with a doctor.`);
+        addBotMessage(`Got it — you need ${what}. Please use Web Clinic Booking on your dashboard to see a doctor.`);
         addDatePickerMessage('General Physician');
         return;
       }
@@ -1152,64 +1152,24 @@
       return html;
     }
 
-    // --- APPOINTMENT WIDGETS (real picker + real buttons, both lock input
-    // until used, so free text can never fall through mid-flow) ---
-    //
-    // Each step keeps window._pendingBooking updated with everything chosen so
-    // far (specialist, isoDate, mode, contactPhone) and every step offers a way
-    // back to the previous one, so changing an earlier choice (date, specialist,
-    // consultation mode) edits that same in-progress booking instead of forcing
-    // the whole flow to restart from the initial appointment offer.
-    async function addDatePickerMessage(specialist, prefillIso) {
-      lockInput();
-      // 'min' stops the browser picker itself from offering past dates/times.
-      const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      const prefill = prefillIso ? prefillIso.slice(0, 16) : '';
-
-      // The specialist control is sourced directly from doctor accounts
-      // registered in SMART CDSS's Google Sheet.
-      let doctors = [];
-      try {
-        const res = await fetch(`${API_BASE}/api/doctors`);
-        if (res.ok) {
-          const data = await res.json();
-          doctors = data.doctors || [];
-        }
-      } catch (_) {
-        doctors = [];
-      }
-
-      let specialistControl = '';
-      if (doctors.length) {
-        let selectedIndex = doctors.findIndex(d =>
-          (d.patient_id || '').toLowerCase() === (specialist || '').toLowerCase() ||
-          (d.name || '').toLowerCase() === (specialist || '').toLowerCase() ||
-          (d.specialty || '').toLowerCase() === (specialist || '').toLowerCase()
-        );
-        if (selectedIndex < 0) selectedIndex = 0;
-
-        const options = doctors.map((d, i) => {
-          const name = d.name || d.patient_id;
-          const label = d.specialty ? `${name} (${d.specialty})` : name;
-          return `<option value="${e(d.patient_id)}" data-doctor-name="${e(name)}" data-specialty="${e(d.specialty || '')}"${i === selectedIndex ? ' selected' : ''}>${e(label)}</option>`;
-        }).join('');
-        specialistControl = `<select class="appt-specialist-input w-full border rounded-lg p-2 text-sm mb-2" style="border-color:var(--line);">${options}</select>`;
-      } else {
-        // Keep the booking screen usable if Google Sheets is temporarily
-        // unreachable; this fallback is only used when no registered roster
-        // can be loaded.
-        specialistControl = `<input type="text" class="appt-specialist-input w-full border rounded-lg p-2 text-sm mb-2" value="${e(specialist || '')}" style="border-color:var(--line);">`;
-      }
-
-      addCardMessage(`
-    <p class="text-sm mb-1">Specialist:</p>
-    ${specialistControl}
-    <p class="text-sm mb-1">Pick a date and time:</p>
-    <input type="datetime-local" class="appt-date-input w-full border rounded-lg p-2 text-sm mb-2" min="${nowLocal}" value="${e(prefill)}" style="border-color:var(--line);">
-    <p class="appt-date-error text-xs mb-2 hidden" style="color:var(--coral, #d9534f);"></p>
-    <button onclick="confirmAppointmentDate(this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg w-full">Continue</button>
-  `, 'Appointment');
+    // Appointment booking/management happens ONLY on the IHS dashboard's
+    // Web Clinic Booking page. The chatbot never shows an appointment form —
+    // it just points patients to the place where payment is confirmed.
+    function showBookingRedirect() {
+      unlockInput();
+      addBotMessage(
+        'Appointments are booked through the IHS Smart Clinic dashboard. ' +
+        'Open Web Clinic Booking, choose your doctor, date and consultation mode, ' +
+        'then upload your payment receipt there to confirm. ' +
+        'I can still help with symptom checking and medication guidance.',
+        'Appointment'
+      );
+      lastRoute = null;
       saveSession();
+    }
+
+    async function addDatePickerMessage(specialist, prefillIso) {
+      showBookingRedirect();
     }
 
     // NOTE: these cards can be re-rendered multiple times in the same chat log
@@ -1491,7 +1451,7 @@
         // Self-care/OTC guidance was already given earlier in the conversation,
         // before the appointment was ever offered — don't re-show it here.
         // Just let the patient pick a real open slot or their own date/time.
-        addBotMessage('Or, if none of those work, pick your own date/time:');
+        addBotMessage('Please use Web Clinic Booking on your dashboard to choose a doctor and time.');
         addDatePickerMessage(specialist);
         return; // addDatePickerMessage already locked input for the next pick
       }
@@ -1504,16 +1464,7 @@
 
     function respondAppointmentOffer(accepted, specialist, btnEl) {
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
-      if (!accepted) {
-        addBotMessage('No problem — let me know if you change your mind. You can type "book appointment" any time to schedule one.');
-        // Store the specialist so if the user later says "book appointment"
-        // we can go straight to the date picker without asking again.
-        window._lastOfferedSpecialist = specialist || 'General Physician';
-        lastRoute = { awaiting: 'self_care_followup', specialist: window._lastOfferedSpecialist };
-        saveSession();
-        return;
-      }
-      addDatePickerMessage(specialist);
+      showBookingRedirect();
     }
 
     // Called when the patient taps an option on the intent_clarify menu card
@@ -1553,41 +1504,14 @@
 
     // Called when user types "book appointment" after previously choosing self-care.
     function bookAppointmentFromSelfCare(specialist) {
-      addUserMessage('Book an appointment');
-      addDatePickerMessage(specialist || window._lastOfferedSpecialist || 'General Physician');
+      showBookingRedirect();
     }
 
     // --- RESCHEDULE / CANCEL UI ---
     // Shows per-appointment action cards when the patient asks about managing
     // their existing appointments.
     function addAppointmentManagementCards(appointments) {
-      if (!appointments || !appointments.length) {
-        addBotMessage("You don't have any upcoming appointments on file. Would you like to book one?");
-        addCardMessage(`<button onclick="addDatePickerMessage('General Physician')" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg w-full">Book a new appointment</button>`, 'Appointment');
-        unlockInput();
-        return;
-      }
-      for (const appt of appointments) {
-        const dateLabel = appt.date ? new Date(appt.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : appt.date || '—';
-        const apptIdSafe = (appt.appointment_id || '').replace(/'/g, "\\'");
-        const specialistSafe = (appt.specialist || 'General Physician').replace(/'/g, "\\'");
-        addCardMessage(`
-      <p class="font-semibold text-sm mb-1"><i class="fa-solid fa-calendar-days mr-1" style="color:var(--teal);"></i> ${e(dateLabel)}</p>
-      <p class="text-xs mb-1" style="color:var(--ink-soft);">Specialist: ${e(appt.specialist || '—')} &nbsp;|&nbsp; ID: ${e(appt.appointment_id || '—')}</p>
-      <div class="flex gap-2 flex-wrap mt-2">
-        <button onclick="rescheduleAppointment('${apptIdSafe}', '${specialistSafe}', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">
-          <i class="fa-solid fa-clock-rotate-left mr-1"></i>Reschedule
-        </button>
-        <button onclick="changeAppointmentMode('${apptIdSafe}', '${specialistSafe}', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">
-          <i class="fa-solid fa-video mr-1"></i>Change Mode
-        </button>
-        <button onclick="cancelAppointment('${apptIdSafe}', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg" style="color:var(--coral);">
-          <i class="fa-solid fa-xmark mr-1"></i>Cancel
-        </button>
-      </div>
-    `, 'Appointment');
-      }
-      unlockInput();
+      showBookingRedirect();
     }
 
     function rescheduleAppointment(appointmentId, specialist, btnEl) {
@@ -1793,12 +1717,7 @@
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
       if (!accepted) {
         // Skip medication — go straight to appointment offer.
-        const specialist_ = specialist || 'General Physician';
-        const medCard = `<p class="text-sm mt-2">Would you like to continue with self-care for now, or would you like help booking an appointment with a ${e(specialist_)}?</p>
-      <div class="flex gap-2 mt-1">
-        <button onclick="respondAppointmentOffer(true, '${specialist_.replace(/'/g, "\\'")}', this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg">Book an appointment</button>
-        <button onclick="respondAppointmentOffer(false, '', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">Continue with self-care</button>
-      </div>`;
+        const medCard = `<p class="text-sm mt-2">Continue with self-care for now. If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.</p>`;
         addCardMessage(medCard, 'Self-Care & Medication');
         lastRoute = null;
         saveSession();
@@ -1825,12 +1744,7 @@
         const out = data.output;
         const med = out.self_care_result || {};
         let medHtml = buildMedicationCard(med);
-        const specialist_ = out.offer_appointment_specialist || specialist || 'General Physician';
-        medHtml += `<p class="text-sm mt-2">Would you like to continue with self-care for now, or would you like help booking an appointment with a ${e(specialist_)}?</p>
-      <div class="flex gap-2 mt-1">
-        <button onclick="respondAppointmentOffer(true, '${specialist_.replace(/'/g, "\\'")}', this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg">Book an appointment</button>
-        <button onclick="respondAppointmentOffer(false, '', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">Continue with self-care</button>
-      </div>`;
+        medHtml += `<p class="text-sm mt-2">If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.</p>`;
         addCardMessage(medHtml, 'Self-Care & Medication');
         lastRoute = null;
       } catch (err) {
@@ -1858,12 +1772,11 @@
       showTyping();
 
       try {
-        // If user previously chose "Continue with self-care" and now wants
-        // to book, detect that intent and go straight to the date picker.
-        if (lastRoute && lastRoute.awaiting === 'self_care_followup' && _BOOK_INTENT_PATTERN.test(text)) {
+        // Appointment booking is not available inside the chatbot. Point
+        // patients to the Web Clinic Booking page on their dashboard instead.
+        if (_BOOK_INTENT_PATTERN.test(text)) {
           hideTyping();
-          addDatePickerMessage(lastRoute.specialist || window._lastOfferedSpecialist || 'General Physician');
-          lastRoute = null;
+          showBookingRedirect();
           sending = false;
           sendBtn.disabled = false;
           return;
@@ -1947,11 +1860,7 @@
         return;
       }
       if (route === 'appointment_management') {
-        addBotMessage(out.display_text || "Let's sort out your appointment.", 'Appointment');
-        // Show per-appointment action cards (reschedule / change mode / cancel).
-        addAppointmentManagementCards(out.appointments || []);
-        lastRoute = null;
-        saveSession();
+        showBookingRedirect();
         return;
       }
       if (route === 'intent_clarify') {
@@ -2013,12 +1922,7 @@
         const med = out.self_care_result || {};
         let medHtml = buildMedicationCard(med);
         if (out.offer_appointment) {
-          const specialist = out.offer_appointment_specialist || 'General Physician';
-          medHtml += `<p class="text-sm mt-2">Would you like to continue with self-care for now, or would you like help booking an appointment with a ${e(specialist)}?</p>
-        <div class="flex gap-2 mt-1">
-          <button onclick="respondAppointmentOffer(true, '${specialist.replace(/'/g, "\\'")}', this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg">Book an appointment</button>
-          <button onclick="respondAppointmentOffer(false, '', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">Continue with self-care</button>
-        </div>`;
+          medHtml += `<p class="text-sm mt-2">If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.</p>`;
         }
         if (medHtml) addCardMessage(medHtml, 'Self-Care & Medication');
         lastRoute = null;
