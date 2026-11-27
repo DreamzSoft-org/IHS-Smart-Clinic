@@ -2635,7 +2635,43 @@ def normalize_pmdc(value: str) -> str:
 
 
 def render_registration_receipt_uploader(request_id: str, full_name: str) -> None:
-    """Attach a receipt to a registration request at any time."""
+    """Attach a receipt to a registration request and keep it visible."""
+    state_key = f"registration_receipt_{request_id}"
+    saved_path = clean_text(st.session_state.get(state_key))
+
+    if saved_path:
+        receipt_file = BASE_DIR / saved_path
+        if receipt_file.is_file():
+            st.success(
+                "✅ Receipt of payment uploaded. The clinic can view it while "
+                "approving your request."
+            )
+            message = _wa_receipt_message(
+                "", "Patient Registration", 280, request_id, receipt_file.name
+            )
+            st.link_button(
+                "📲 Send this receipt on WhatsApp",
+                _wa_link(message),
+                use_container_width=True,
+            )
+            st.download_button(
+                "⬇️ Download receipt",
+                data=receipt_file.read_bytes(),
+                file_name=receipt_file.name,
+                key=f"request_receipt_download_{request_id}",
+                use_container_width=True,
+            )
+        else:
+            st.warning("The uploaded receipt file is missing from this machine.")
+        if st.button(
+            "Upload a different receipt",
+            key=f"request_receipt_replace_{request_id}",
+            use_container_width=True,
+        ):
+            st.session_state.pop(state_key, None)
+            st.rerun()
+        return
+
     uploaded = st.file_uploader(
         "Upload your Rs. 280 receipt (JPG, PNG, WEBP or PDF, up to 10 MB)",
         type=["jpg", "jpeg", "png", "webp", "pdf"],
@@ -2662,20 +2698,8 @@ def render_registration_receipt_uploader(request_id: str, full_name: str) -> Non
         st.error(str(error))
         return
     if update_registration_request(request_id, receipt_file=path):
-        st.success("Receipt uploaded. The clinic can view it while approving your request.")
-        receipt_file = BASE_DIR / path
-        message = _wa_receipt_message(
-            "", "Patient Registration", 280, request_id, receipt_file.name
-        )
-        st.link_button("📲 Send receipt on WhatsApp", _wa_link(message), use_container_width=True)
-        if receipt_file.is_file():
-            st.download_button(
-                "⬇️ Download receipt",
-                data=receipt_file.read_bytes(),
-                file_name=receipt_file.name,
-                key=f"request_receipt_download_{request_id}",
-                use_container_width=True,
-            )
+        st.session_state[state_key] = path
+        st.rerun()
     else:
         st.error("Receipt saved locally, but the request could not be updated. Try again.")
 
@@ -5019,21 +5043,23 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
             unsafe_allow_html=True,
         )
 
-    with st.form(f"{widget_prefix}_form", clear_on_submit=False, border=True):
-        signup_user_type = st.selectbox(
-            "User type",
-            USER_TYPE_OPTIONS,
-            key=f"{widget_prefix}_user_type",
+    # User type must be outside the form so changing it immediately reruns the
+    # script and reveals the doctor-only PMDC fields below.
+    signup_user_type = st.selectbox(
+        "User type",
+        USER_TYPE_OPTIONS,
+        key=f"{widget_prefix}_user_type",
+    )
+
+    signup_other_user_type = ""
+    if signup_user_type == "Others":
+        signup_other_user_type = st.text_input(
+            "Specify user type",
+            placeholder="Enter your user type",
+            key=f"{widget_prefix}_other_user_type",
         )
 
-        signup_other_user_type = ""
-        if signup_user_type == "Others":
-            signup_other_user_type = st.text_input(
-                "Specify user type",
-                placeholder="Enter your user type",
-                key=f"{widget_prefix}_other_user_type",
-            )
-
+    with st.form(f"{widget_prefix}_form", clear_on_submit=False, border=True):
         full_name = st.text_input(
             "Full name",
             placeholder="Enter your full name",
@@ -5054,6 +5080,21 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
             placeholder="Choose a username",
             key=f"{widget_prefix}_username",
         )
+        doctor_pmdc = ""
+        doctor_clinic_label = ""
+        if clean_text(signup_user_type).casefold() == "doctor":
+            doctor_pmdc = st.text_input(
+                "PMDC No. *",
+                placeholder="e.g. 12345",
+                help="Doctors sign in at the Doctors Portal using this PMDC No.",
+                key=f"{widget_prefix}_pmdc",
+            )
+            clinic_labels = clinic_choice_labels()
+            doctor_clinic_label = st.selectbox(
+                "Primary clinic",
+                clinic_labels,
+                key=f"{widget_prefix}_doctor_clinic",
+            )
         new_password = st.text_input(
             "Choose password",
             type="password",
@@ -5091,6 +5132,13 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
             st.warning(
                 "Username must be 3–30 characters and use only letters, numbers, _, . or -."
             )
+        elif clean_text(signup_user_type).casefold() == "doctor" and not normalize_pmdc(doctor_pmdc):
+            st.warning("PMDC No. is required for a doctor account.")
+        elif (
+            clean_text(signup_user_type).casefold() == "doctor"
+            and find_user_by_pmdc(normalize_pmdc(doctor_pmdc))
+        ):
+            st.error("A doctor account already exists for this PMDC No.")
         elif len(new_password) < 6:
             st.warning("Password must contain at least 6 characters.")
         elif new_password != confirm_password:
@@ -5106,6 +5154,14 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                     gender,
                     signup_other_user_type,
                 )
+                if clean_text(signup_user_type).casefold() == "doctor":
+                    update_user_fields(
+                        user["user_id"],
+                        {
+                            "pmdc_no": normalize_pmdc(doctor_pmdc),
+                            "clinic_id": clinic_id_from_label(doctor_clinic_label),
+                        },
+                    )
                 if clean_text(signup_user_type).casefold() == "patient":
                     try:
                         upsert_service_subscription(
@@ -5159,6 +5215,85 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                     st.code(str(error))
 
 
+def _registration_request_state_key(prefix: str) -> str:
+    """Keep the post-submit payment panel visible across Streamlit reruns."""
+    return f"{prefix}_last_registration_request"
+
+
+def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> None:
+    """Persistent payment + WhatsApp + receipt instructions after signup."""
+    request_id = clean_text(info.get("request_id"))
+    full_name = clean_text(info.get("full_name"))
+    phone = clean_text(info.get("phone"))
+    email = clean_text(info.get("email"))
+    cnic = clean_text(info.get("cnic"))
+    dob = clean_text(info.get("date_of_birth"))
+    age = clean_text(info.get("age"))
+    gender = clean_text(info.get("gender"))
+    blood_group = clean_text(info.get("blood_group"))
+    address = clean_text(info.get("address"))
+    emergency_name = clean_text(info.get("emergency_name"))
+    emergency_phone = clean_text(info.get("emergency_phone"))
+    username = clean_text(info.get("username"))
+
+    st.success(
+        f"Request received. Your reference is **{request_id}**. Save it — "
+        "the clinic needs it to confirm your registration."
+    )
+    st.info(
+        "**Next step:** pay the **Rs. 280** registration fee by bank transfer, then "
+        "**upload the receipt of payment below**. Send the same receipt to the clinic "
+        "on WhatsApp using the button. Your login is created only after the clinic "
+        "verifies the payment."
+    )
+    st.markdown(
+        f"""
+        <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;
+                    background:#ffffff; font-size:0.8rem; color:#0f172a; line-height:1.6;">
+          <b>Bank:</b> {BANK_DETAILS['bank']} &nbsp;·&nbsp;
+          <b>A/C:</b> {BANK_DETAILS['account_number']}<br/>
+          <b>Title:</b> {BANK_DETAILS['account_title']}<br/>
+          <b>IBAN:</b> {BANK_DETAILS['iban']}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    admin_message = (
+        "Assalamualaikum, new patient registration request on IHS:\n"
+        f"Reference: {request_id}\n"
+        f"Name: {full_name or '-'}\n"
+        f"CNIC: {cnic or '-'}\n"
+        f"WhatsApp / phone: {phone or '-'}\n"
+        f"Email: {email or '-'}\n"
+        f"Date of birth: {dob or '-'} (Age {age or '-'})\n"
+        f"Gender: {gender or '-'}\n"
+        f"Blood group: {blood_group or '-'}\n"
+        f"Address: {address or '-'}\n"
+        f"Emergency contact: {emergency_name or '-'} {emergency_phone}\n"
+        f"Preferred username: {username or '-'}\n"
+        "Rs. 280 registration fee — receipt of payment to follow. "
+        "Please verify and create the account."
+    )
+    st.link_button(
+        "📲 Send my details and receipt info to the clinic on WhatsApp",
+        _wa_link(admin_message),
+        use_container_width=True,
+    )
+
+    st.markdown("##### Upload receipt of payment")
+    st.caption(
+        "After the bank transfer, attach the receipt image/PDF here. The admin can "
+        "verify it while approving your request. If you already sent it on WhatsApp, "
+        "include the reference in your WhatsApp message."
+    )
+    render_registration_receipt_uploader(request_id, full_name)
+
+    if st.button("Register another patient", key=f"{prefix}_new_request"):
+        st.session_state.pop(_registration_request_state_key(prefix), None)
+        st.rerun()
+
+
 def render_public_patient_registration(prefix: str = "public_patient") -> None:
     """Public signup: collect details + receipt; the admin creates the login later.
 
@@ -5166,6 +5301,11 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
     in the RegistrationRequests sheet, the patient gets a reference, and the
     clinic creates the account only after verifying the Rs. 280 payment.
     """
+    state_key = _registration_request_state_key(prefix)
+    last_request = st.session_state.get(state_key)
+    if isinstance(last_request, dict):
+        _render_registration_payment_panel(last_request, prefix)
+
     st.markdown(
         """
         <style>
@@ -5353,48 +5493,22 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
             st.code(str(error))
         return
 
-    st.success(
-        f"Request received. Your reference is **{request_id}**. Save it — "
-        "the clinic needs it to confirm your registration."
-    )
-    st.info(
-        "Your login is created only after the Rs. 280 payment is verified. "
-        "Transfer to the account below and upload the receipt."
-    )
-    st.markdown(
-        f"""
-        <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;
-                    background:#ffffff; font-size:0.8rem; color:#0f172a; line-height:1.6;">
-          <b>Bank:</b> {BANK_DETAILS['bank']} &nbsp;·&nbsp;
-          <b>A/C:</b> {BANK_DETAILS['account_number']}<br/>
-          <b>Title:</b> {BANK_DETAILS['account_title']}<br/>
-          <b>IBAN:</b> {BANK_DETAILS['iban']}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    admin_message = (
-        "Assalamualaikum, new patient registration request on IHS:\n"
-        f"Reference: {request_id}\n"
-        f"Name: {full_name.strip()}\n"
-        f"CNIC: {cnic_id.strip()}\n"
-        f"WhatsApp / phone: {phone.strip()}\n"
-        f"Email: {email.strip()}\n"
-        f"Date of birth: {date_of_birth.isoformat()} (Age {age})\n"
-        f"Gender: {gender}\n"
-        f"Blood group: {blood_group}\n"
-        f"Address: {address.strip() or '-'}\n"
-        f"Emergency contact: {emergency_name.strip() or '-'} "
-        f"{emergency_phone.strip()}\n"
-        f"Preferred username: {username_clean or '-'}\n"
-        "Rs. 280 registration fee — receipt to follow. Please verify and create the account."
-    )
-    st.link_button(
-        "📲 Send my details to the clinic on WhatsApp",
-        _wa_link(admin_message),
-        use_container_width=True,
-    )
-    render_registration_receipt_uploader(request_id, full_name.strip())
+    st.session_state[state_key] = {
+        "request_id": request_id,
+        "full_name": full_name.strip(),
+        "phone": phone.strip(),
+        "email": email.strip(),
+        "cnic": cnic_id.strip(),
+        "date_of_birth": date_of_birth.isoformat(),
+        "age": str(age),
+        "gender": gender,
+        "blood_group": blood_group,
+        "address": address.strip(),
+        "emergency_name": emergency_name.strip(),
+        "emergency_phone": emergency_phone.strip(),
+        "username": username_clean,
+    }
+    st.rerun()
 
 
 def _render_service_assignment_tab() -> None:
@@ -5862,6 +5976,28 @@ def _render_registration_requests_tab() -> None:
             else:
                 st.caption("No receipt uploaded with this request yet.")
 
+            notes_value = clean_text(row.get("notes"))
+            if notes_value:
+                st.caption(f"Verification note: {notes_value}")
+
+            whatsapp_verified = False
+            whatsapp_ref = ""
+            if not receipt_value:
+                st.info(
+                    "No receipt file was uploaded. If the patient sent the receipt "
+                    "to the clinic on WhatsApp, confirm it below to approve the "
+                    "registration."
+                )
+                whatsapp_verified = st.checkbox(
+                    "I verified the bank transfer on WhatsApp",
+                    key=f"wa_verified_{request_id}",
+                )
+                whatsapp_ref = st.text_input(
+                    "WhatsApp / transaction reference (optional)",
+                    placeholder="e.g. last 4 digits of transaction ID",
+                    key=f"wa_ref_{request_id}",
+                )
+
             if status.casefold() == "approved":
                 st.success(
                     f"Account created — Patient ID: **{clean_text(row.get('patient_id')) or '—'}**"
@@ -5876,12 +6012,20 @@ def _render_registration_requests_tab() -> None:
             ):
                 import secrets
 
-                if not receipt_value:
+                if not receipt_value and not whatsapp_verified:
                     st.warning(
-                        "Verify the bank transfer first — no receipt is attached "
-                        "to this request yet."
+                        "Verify the bank transfer first — upload a receipt or "
+                        "confirm the WhatsApp payment above."
                     )
                     st.stop()
+                if not receipt_value and whatsapp_verified:
+                    update_registration_request(
+                        request_id,
+                        notes=(
+                            "Payment verified on WhatsApp by admin. "
+                            f"Reference: {whatsapp_ref or 'confirmed by admin'}"
+                        ),
+                    )
                 requested_username = clean_text(row.get("preferred_username"))
                 username = requested_username or (
                     f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
@@ -5971,54 +6115,61 @@ def _render_registration_requests_tab() -> None:
 # Signed clinics, patient check-in and the PMDC doctor portal
 # ---------------------------------------------------------
 def _signed_clinic_card(clinic: dict[str, object], key_prefix: str, for_doctor: bool) -> None:
-    with st.container(border=True):
-        st.markdown(
-            f"<div style='font-size:1.02rem;font-weight:800;color:#0f172a;'>{clinic['name']}</div>"
-            "<div style='font-size:0.7rem;font-weight:800;color:#047857;letter-spacing:.05em;'>✓ SIGNED CLINIC</div>",
-            unsafe_allow_html=True,
-        )
-        st.caption(str(clinic["description"]))
-        st.markdown(
-            "<div style='font-size:0.78rem;color:#475569;line-height:1.5;'>"
-            f"<b>Services:</b> {clinic['services']}</div>",
-            unsafe_allow_html=True,
-        )
-        if for_doctor:
-            user = st.session_state.get("current_user", {}) or {}
-            joined = [
-                part.strip().casefold()
-                for part in clean_text(user.get("clinic_id")).split(",")
-                if part.strip()
+    """Render a solid white clinic card (no transparent container)."""
+    st.markdown(
+        f"""
+        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:14px;
+                    padding:16px; box-shadow:0 6px 18px rgba(15,23,42,0.06);">
+          <div style="font-size:1.02rem;font-weight:800;color:#0f172a;">{clinic['name']}</div>
+          <div style="font-size:0.7rem;font-weight:800;color:#047857;letter-spacing:.05em;">
+            ✓ SIGNED CLINIC
+          </div>
+          <div style="font-size:0.78rem;color:#475569;line-height:1.5;margin-top:8px;">
+            {clinic['description']}
+          </div>
+          <div style="font-size:0.78rem;color:#475569;line-height:1.5;margin-top:8px;">
+            <b>Services:</b> {clinic['services']}
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if for_doctor:
+        user = st.session_state.get("current_user", {}) or {}
+        joined = [
+            part.strip().casefold()
+            for part in clean_text(user.get("clinic_id")).split(",")
+            if part.strip()
+        ]
+        clinic_id = str(clinic["id"])
+        if clinic_id.casefold() in joined:
+            st.success("You are linked to this clinic")
+        else:
+            existing = [
+                r for r in list_doctor_clinic_requests()
+                if clean_text(r["doctor_id"]).casefold()
+                == clean_text(user.get("user_id")).casefold()
+                and clean_text(r["clinic_id"]).casefold() == clinic_id.casefold()
+                and clean_text(r["status"]).casefold() == "pending"
             ]
-            clinic_id = str(clinic["id"])
-            if clinic_id.casefold() in joined:
-                st.success("You are linked to this clinic")
-            else:
-                existing = [
-                    r for r in list_doctor_clinic_requests()
-                    if clean_text(r["doctor_id"]).casefold()
-                    == clean_text(user.get("user_id")).casefold()
-                    and clean_text(r["clinic_id"]).casefold() == clinic_id.casefold()
-                    and clean_text(r["status"]).casefold() == "pending"
-                ]
-                if existing:
-                    st.info("Join request pending admin approval")
-                elif st.button(
-                    f"Join {clinic['short_name']}",
-                    key=f"{key_prefix}_join_{clinic_id}",
-                    use_container_width=True,
-                ):
-                    try:
-                        request_id = create_doctor_clinic_request(
-                            user.get("user_id", ""),
-                            user.get("full_name", ""),
-                            user.get("pmdc_no", ""),
-                            clinic_id,
-                        )
-                        st.success(f"Join request sent ({request_id}).")
-                        st.rerun()
-                    except Exception as error:
-                        st.error(f"Could not send request: {error}")
+            if existing:
+                st.info("Join request pending admin approval")
+            elif st.button(
+                f"Join {clinic['short_name']}",
+                key=f"{key_prefix}_join_{clinic_id}",
+                use_container_width=True,
+            ):
+                try:
+                    request_id = create_doctor_clinic_request(
+                        user.get("user_id", ""),
+                        user.get("full_name", ""),
+                        user.get("pmdc_no", ""),
+                        clinic_id,
+                    )
+                    st.success(f"Join request sent ({request_id}).")
+                    st.rerun()
+                except Exception as error:
+                    st.error(f"Could not send request: {error}")
 
 
 def _render_signed_clinics_panel(for_doctor: bool = False, key_prefix: str = "signed") -> None:
