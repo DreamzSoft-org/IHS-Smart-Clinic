@@ -5720,7 +5720,7 @@ def _render_clinic_requests_tab() -> None:
 
         reference = str(row.get("appointment_id", "")).strip()
         if not reference:
-            st.warning("Skipping a clinic request without a reference — it cannot be updated safely.")
+            st.warning("Skipping a clinic request without a reference. It cannot be updated safely.")
             continue
         patient_id = str(row.get("patient_id", "")).strip()
         specialty = str(row.get("specialist", "")).strip()
@@ -6058,7 +6058,7 @@ def _approve_one_registration_request(
     )
     return {
         "message": (
-            f"Approved **{request_id}** only. Account created — Patient ID: "
+            f"Approved **{request_id}** only. Account created. Patient ID: "
             f"**{user_id}** · Username: **{username}** · "
             f"Temporary password: **{temp_password}**"
         ),
