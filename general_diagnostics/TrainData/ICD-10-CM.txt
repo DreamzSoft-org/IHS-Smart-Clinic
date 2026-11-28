@@ -73294,7 +73294,7 @@
 <p> Child neglect or abandonment, confirmed, initial encounter </p>
 <p> 2016 2017 2018 2019 Billable/Specific Code Pediatric Dx (0-17 years) </p>
 <p> Present On Admission Exempt ICD-10-CM Codes </p>
-<p> Present On Admission is defined as present at the time the order for inpatient admission occurs — conditions that develop during an outpatient encounter, including emergency department, observation, or outpatient surgery, are considered POA. The following 36,935 ICD-10-CM codes are considered exempt from POA reporting. </p>
+<p> Present On Admission is defined as present at the time the order for inpatient admission occurs; conditions that develop during an outpatient encounter, including emergency department, observation, or outpatient surgery, are considered POA. The following 36,935 ICD-10-CM codes are considered exempt from POA reporting. </p>
 <p> Attention and concentration deficit following nontraumatic subarachnoid hemorrhage </p>
 <p> Visuospatial deficit and spatial neglect following nontraumatic subarachnoid hemorrhage </p>
 <p> Frontal lobe and executive function deficit following nontraumatic subarachnoid hemorrhage </p>

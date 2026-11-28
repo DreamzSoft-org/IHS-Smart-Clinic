@@ -7,7 +7,7 @@ import database as db
 mcp = FastMCP("CDSS Tools")
 
 # ---------------------------------------------------------------------------
-# Deterministic safety data — kept in code, not in a prompt, on purpose.
+# Deterministic safety data; kept in code, not in a prompt, on purpose.
 # ---------------------------------------------------------------------------
 EMERGENCY_KEYWORDS = [
     "chest pain", "can't breathe", "cannot breathe", "difficulty breathing",
@@ -58,7 +58,7 @@ def get_patient_record(patient_id: str, requester_patient_id: str, fields: Optio
     needs_medical_note, regular_patient).
 
     requester_patient_id identifies who is asking (never trusted as a claimed
-    role — looked up from the sheets):
+    role; looked up from the sheets):
       - the patient themselves -> full access to their own record
       - doctor/clinician        -> full access to any patient's record
       - staff                  -> no access; staff is scheduling-only and
@@ -136,7 +136,7 @@ def check_medication_conflicts(patient_id: str, medication_names: list[str]) -> 
     Checks candidate OTC medication names (freely reasoned by the agent, not
     looked up from a fixed database) against a patient's recorded allergies
     and current medications. This is a safety net on the PATIENT's own
-    record, not a content knowledge base — it works from whatever names the
+    record, not a content knowledge base; it works from whatever names the
     agent proposes, using simple string matching against the patient's
     allergy/medication list.
     """
@@ -178,10 +178,10 @@ mcp.tool()(check_medication_conflicts)
 def update_patient_profile(patient_id: str, requester_patient_id: str, field: str, add_values: list[str]) -> dict:
     """
     Adds new value(s) to a patient's own allergies, current_medications, or
-    medical_history — WITHOUT erasing what's already on record. Use this any
+    medical_history; WITHOUT erasing what's already on record. Use this any
     time during a conversation the patient mentions something new (e.g. "I
     just found out I'm allergic to penicillin", "I started taking metformin
-    last month"), not only during the intake questionnaire — allergies and
+    last month"), not only during the intake questionnaire; allergies and
     medications discovered mid-treatment are exactly the case this exists
     for.
 
@@ -190,7 +190,7 @@ def update_patient_profile(patient_id: str, requester_patient_id: str, field: st
     added twice.
 
     requester_patient_id identifies who is asking (looked up from the
-    sheets, never trusted as a claimed identity) — same authorization rule
+    sheets, never trusted as a claimed identity); same authorization rule
     as get_patient_record: the patient themselves, or a doctor, may update a
     record; general staff (scheduling-only) may not.
     """
@@ -231,7 +231,7 @@ def update_patient_profile(patient_id: str, requester_patient_id: str, field: st
             added.append(cleaned)
 
     if not added:
-        return {"ok": True, "added": [], "message": "Already on record — nothing new to add.", field: existing}
+        return {"ok": True, "added": [], "message": "Already on record; nothing new to add.", field: existing}
 
     db.update_patient(patient_id, {field: existing})
     return {"ok": True, "added": added, field: existing}
@@ -262,7 +262,7 @@ def _overlaps(start_a: datetime, end_a: datetime, start_b: datetime, end_b: date
 def _parse_hhmm(value, default: str = "09:00"):
     """Tolerant HH:MM parser. Google Sheets can hand back working-hours cells
     in more than one shape depending on how they were typed/formatted
-    (plain '09:00', 12-hour '9:00 AM', with seconds, etc) — silently
+    (plain '09:00', 12-hour '9:00 AM', with seconds, etc); silently
     defaulting to 9-5 on any parse failure previously meant a doctor whose
     real hours differ from the default could be mis-evaluated with no
     visible sign anything was wrong."""
@@ -311,7 +311,7 @@ MAX_SUGGESTIONS = 5
 def _scan_next_slots(candidates: list, from_dt: datetime, duration_minutes: int,
                       limit: int = MAX_SUGGESTIONS) -> list[dict]:
     """Scans forward across real working hours and real existing bookings to
-    find concrete next-available slots — so a patient whose requested time
+    find concrete next-available slots; so a patient whose requested time
     doesn't work gets actual alternative times to pick from, not just a
     list of the same (unavailable) doctors' names."""
     suggestions = []
@@ -344,14 +344,14 @@ def find_available_doctor(specialty: str, date: str, duration_minutes: int = DEF
     """
     Finds a doctor matching `specialty` who is free at `date` (ISO8601) for
     `duration_minutes`. Checks each candidate doctor's own working hours and
-    existing appointments — never suggests a doctor of the wrong specialty,
+    existing appointments; never suggests a doctor of the wrong specialty,
     and never double-books one who already has something at that time.
 
     Returns {"available": True, "doctor": {...}} or, if nobody matches or
     everyone's booked, {"available": False, "message": "...", "reason": "...",
     "suggested_slots": [{"doctor_id", "doctor_name", "date"}, ...]}.
     `reason` is one of "no_doctors", "outside_working_hours", "fully_booked",
-    or "mixed" — use it (and the real suggested_slots) rather than assuming
+    or "mixed"; use it (and the real suggested_slots) rather than assuming
     every non-match means "busy".
     """
     db_error = _db_unavailable_response()
@@ -390,7 +390,7 @@ def find_available_doctor(specialty: str, date: str, duration_minutes: int = DEF
     suggested_slots = _scan_next_slots(candidates, requested_start, duration_minutes)
     if booked_count == 0 and outside_hours_count > 0:
         reason = "outside_working_hours"
-        message = f"No {specialty} doctor is open at {date} — that time falls outside their working hours."
+        message = f"No {specialty} doctor is open at {date}; that time falls outside their working hours."
     elif outside_hours_count == 0 and booked_count > 0:
         reason = "fully_booked"
         message = f"All {specialty} doctors already have another appointment at {date}."
@@ -401,7 +401,7 @@ def find_available_doctor(specialty: str, date: str, duration_minutes: int = DEF
     if suggested_slots:
         message += " Here are the next real openings."
     else:
-        message += " No upcoming openings were found in the next week — try a different specialty or contact the clinic directly."
+        message += " No upcoming openings were found in the next week; try a different specialty or contact the clinic directly."
 
     return {
         "available": False,
@@ -475,7 +475,7 @@ def manage_appointment(
     (video/phone/in-clinic) is optional on create and defaults to in-clinic.
 
     requester_patient_id's role is derived server-side (which sheet their ID
-    is found in) — never accepted as a caller-supplied claim.
+    is found in); never accepted as a caller-supplied claim.
     """
     db_error = _db_unavailable_response()
     if db_error:
@@ -577,7 +577,7 @@ def manage_appointment(
         # Patients only ever see their own; staff/doctor may look up by
         # specialist/date filters across everyone (doctor's own-schedule
         # restriction for browsing OTHER doctors is enforced in
-        # get_doctor_schedule, not here — this path is patient-appointment
+        # get_doctor_schedule, not here; this path is patient-appointment
         # lookup, which staff/doctor are allowed to filter broadly).
         appts = db.get_appointments(patient_id=None if is_staff else patient_id)
         if specialist:

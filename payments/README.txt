@@ -1,10 +1,10 @@
-# IHS Payment Module — setup & go-live
+# IHS Payment Module; setup & go-live
 
 ## What's here
-- `catalog.py`     — full service catalog (patient / doctor / partner-clinic tiers) with PKR prices
-- `providers.py`   — Mock (default) and PayFast (Pakistan) with HMAC-SHA256 signature verify
-- `activate.py`    — single writer that flips a Payments row to "active" (update-or-insert)
-- `webhook_server.py` — standalone FastAPI receiver for the real gateway callback
+- `catalog.py`; full service catalog (patient / doctor / partner-clinic tiers) with PKR prices
+- `providers.py`; Mock (default) and PayFast (Pakistan) with HMAC-SHA256 signature verify
+- `activate.py`; single writer that flips a Payments row to "active" (update-or-insert)
+- `webhook_server.py`; standalone FastAPI receiver for the real gateway callback
 
 ## Current state
 Patient-facing AI modules (Full Diagnostics / Brain Stroke / Heart Disease / Breast Cancer / Clinical Chatbot) are wired to the shared paywall.

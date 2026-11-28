@@ -1,4 +1,4 @@
-"""Service catalog — single source of truth for all IHS pricing.
+"""Service catalog; single source of truth for all IHS pricing.
 
 Prices set by the client (PKR):
   Patient:  Registration 280 · Screening 560 · Full/Specialty diagnostics 840 ·
@@ -18,7 +18,7 @@ PATIENT_SERVICES = {
         "label": "Patient Registration (one-time)",
         "price": 280,
         "category": "patient",
-        "description": "Initial signup fee — registration with the clinic/IHS.",
+        "description": "Initial signup fee; registration with the clinic/IHS.",
     },
     "screening": {
         "label": "Screening & Medical Record",
@@ -69,13 +69,13 @@ PATIENT_SERVICES = {
         "description": "Booking fee to schedule a doctor consultation.",
     },
     "doctor_gp": {
-        "label": "Doctor Consultation — General Physician",
+        "label": "Doctor Consultation; General Physician",
         "price": 1000,
         "category": "patient",
         "description": "GP consult (WhatsApp Chat / Telephonic / Video / In-patient / Home visit).",
     },
     "doctor_specialist": {
-        "label": "Doctor Consultation — Specialist",
+        "label": "Doctor Consultation; Specialist",
         "price": 2250,
         "category": "patient",
         "description": "Specialist consult (WhatsApp Chat / Telephonic / Video / In-patient / Home visit).",
@@ -126,22 +126,22 @@ CLINIC_SERVICES = {
         "description": "Clinic pays IHS 20% of the Specialist consultation fee.",
     },
     "clinic_web_partner": {
-        "label": "IHS Smart Clinic — Partner Onboarding",
+        "label": "IHS Smart Clinic; Partner Onboarding",
         "price": 14000,
         "category": "clinic",
         "description": "Clinic onboarding (100 registration slots demo/trial).",
     },
     "clinic_inbox": {
-        "label": "Clinic-in-Box — Home Service / Clinical Drive",
+        "label": "Clinic-in-Box; Home Service / Clinical Drive",
         "price": 0,  # quoted per drive/engagement
         "category": "clinic",
         "description": "Smart e-Health Clinic-in-Box home service or clinical drive in an organization.",
     },
     "phc_smart_clinic": {
-        "label": "PHC Smart Clinic — In-Patient Access",
+        "label": "PHC Smart Clinic; In-Patient Access",
         "price": 0,  # quoted per PHC contract
         "category": "clinic",
-        "description": "PHC Smart Clinic for in-patients — service agreement / per PHC.",
+        "description": "PHC Smart Clinic for in-patients; service agreement / per PHC.",
     },
 }
 

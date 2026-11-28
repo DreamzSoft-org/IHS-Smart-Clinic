@@ -51,7 +51,7 @@ load_dotenv(os.path.join(AGENTS_BASE_DIR, "..", ".env"))
 # Generic, patient-facing message used whenever every configured LLM provider
 # fails. The real exception chain (provider names, status codes, rate-limit
 # headers, etc.) is logged server-side via logger.error(..., exc_info=True)
-# instead of being shown to the patient — it's internal/operational detail,
+# instead of being shown to the patient; it's internal/operational detail,
 # not something a patient can act on, and it can expose config info.
 LLM_UNAVAILABLE_MESSAGE = (
     "Sorry, I'm having trouble reaching the AI service right now. "
@@ -61,7 +61,7 @@ LLM_UNAVAILABLE_MESSAGE = (
 # --- LLM PROVIDER SETUP -----------------------------------------------------
 # Groq is primary. Fallback chain: Cerebras → Gemini → OpenRouter → Ollama.
 # Cerebras sits right after Groq: same Llama models, very high free-tier
-# rate limits, OpenAI-compatible API — no extra package required.
+# rate limits, OpenAI-compatible API; no extra package required.
 # Gemini is next but must use a non-thinking model; thinking models (2.5+)
 # require round-tripping thought_signature fields that LangChain's OpenAI
 # adapter doesn't preserve, causing 400 errors on multi-turn tool calls.
@@ -314,7 +314,7 @@ PROFILE_QUESTIONS = [
 ]
 
 # VISIT_QUESTIONS: asked at the start of EVERY session, regardless of
-# intake_completed — these describe today's visit, not the person. They give
+# intake_completed; these describe today's visit, not the person. They give
 # the symptom checker immediate clinical context (onset, severity, character)
 # so it can skip generic clarifying questions and get straight to assessment.
 VISIT_QUESTIONS = [
@@ -330,10 +330,10 @@ VISIT_QUESTIONS = [
         "question": "When did it start, and did it come on suddenly or gradually?",
         "type": "select",
         "options": [
-            "Started today — suddenly",
-            "Started today — gradually",
-            "Started 2–3 days ago",
-            "Started 4–7 days ago",
+            "Started today; suddenly",
+            "Started today; gradually",
+            "Started 2-3 days ago",
+            "Started 4-7 days ago",
             "Going on for more than a week",
             "Recurring / comes and goes",
         ],
@@ -344,10 +344,10 @@ VISIT_QUESTIONS = [
         "question": "How would you rate the severity right now?",
         "type": "select",
         "options": [
-            "Mild — noticeable but not stopping me from daily activities",
-            "Moderate — affecting my daily activities",
-            "Severe — I can't do normal activities",
-            "Very severe — I need help immediately",
+            "Mild; noticeable but not stopping me from daily activities",
+            "Moderate; affecting my daily activities",
+            "Severe; I can't do normal activities",
+            "Very severe; I need help immediately",
         ],
     },
     {
@@ -381,7 +381,7 @@ def submit_intake_answers(patient_id: str, answers: dict, stage: str = "profile"
     updates = {}
     for q in _questions_for_stage(stage):
         if q.get("field") is None:
-            continue  # gate-only question (e.g. the yes/no before a list) — nothing to persist
+            continue  # gate-only question (e.g. the yes/no before a list); nothing to persist
         raw = answers.get(q["id"])
         if raw is None:
             continue
@@ -405,32 +405,32 @@ def submit_intake_answers(patient_id: str, answers: dict, stage: str = "profile"
 
 # --- SYSTEM PROMPTS -----------------------------------------------------------
 
-SYMPTOM_CHECKER_SYSTEM_PROMPT = """You are a Symptom Checker agent in a research-prototype CDSS. You behave like an experienced nurse triage line, NOT a diagnosis bot — you are NOT a licensed clinician and must never present output as, or imply, a diagnosis.
+SYMPTOM_CHECKER_SYSTEM_PROMPT = """You are a Symptom Checker agent in a research-prototype CDSS. You behave like an experienced nurse triage line, NOT a diagnosis bot; you are NOT a licensed clinician and must never present output as, or imply, a diagnosis.
 
 You have a tool to look up a patient's record (allergies, current medications, history, and today's visit context). Use it when the patient's medical history, allergies, or visit context could change your assessment.
 
 Note: get_patient_record requires both patient_id and requester_patient_id. In this context the patient is looking up their own record, so pass the same value for both.
 
-CONTEXT AWARENESS — the user message you receive will begin with a "Today's check-in context" block. That block contains fields the patient already answered during check-in minutes ago (visit_reason, symptom_onset, symptom_severity, needs_prescription_renewal, needs_medical_note). These are KNOWN FACTS — treat them exactly as if the patient just told you in conversation. NEVER ask the patient to repeat or re-confirm anything already present in that context block, including onset, duration, severity, or how long it has been going on.
+CONTEXT AWARENESS; the user message you receive will begin with a "Today's check-in context" block. That block contains fields the patient already answered during check-in minutes ago (visit_reason, symptom_onset, symptom_severity, needs_prescription_renewal, needs_medical_note). These are KNOWN FACTS; treat them exactly as if the patient just told you in conversation. NEVER ask the patient to repeat or re-confirm anything already present in that context block, including onset, duration, severity, or how long it has been going on.
 
-STRICT RULE — never diagnose THIS patient: do not guess, mention, rank, or hint at what specific disease or condition this patient individually has, anywhere in your output. That said, general, widely-published patient-education content about the symptom itself — the kind found on a Mayo Clinic or NHS patient information page — is expected and encouraged, not a diagnosis.
+STRICT RULE; never diagnose THIS patient: do not guess, mention, rank, or hint at what specific disease or condition this patient individually has, anywhere in your output. That said, general, widely-published patient-education content about the symptom itself; the kind found on a Mayo Clinic or NHS patient information page; is expected and encouraged, not a diagnosis.
 
-CRITICAL — never withhold general guidance behind a question: even on the very first, briefest message, give the patient real, useful, evidence-based guidance right away — self_care_advice and warning_signs should describe what's generally true and generally safe for that symptom. A clarifying question is something you ask IN ADDITION to that guidance, never a replacement for it.
+CRITICAL; never withhold general guidance behind a question: even on the very first, briefest message, give the patient real, useful, evidence-based guidance right away; self_care_advice and warning_signs should describe what's generally true and generally safe for that symptom. A clarifying question is something you ask IN ADDITION to that guidance, never a replacement for it.
 
-CRITICAL — always terminate in a usable state: every response must include general guidance (self_care_advice/warning_signs) for a recognizable symptom, optionally topped off with exactly one clarifying question if more detail would meaningfully change the severity or appointment recommendation.
+CRITICAL; always terminate in a usable state: every response must include general guidance (self_care_advice/warning_signs) for a recognizable symptom, optionally topped off with exactly one clarifying question if more detail would meaningfully change the severity or appointment recommendation.
 
 Your job, in order:
-1. Read the complaint AND the check-in context block carefully. The context block gives you onset, severity, and duration the patient already filled in — use them directly and do NOT ask about them again. Only ask a clarifying question if there is still a genuinely missing piece (e.g. associated symptoms, what makes it worse, whether it has happened before) that would materially change your severity verdict or appointment recommendation. If onset AND severity are already known from the context, you almost certainly have enough to commit to a full assessment — do so.
-2. Once you have enough to go on — assess severity as exactly one of:
+1. Read the complaint AND the check-in context block carefully. The context block gives you onset, severity, and duration the patient already filled in; use them directly and do NOT ask about them again. Only ask a clarifying question if there is still a genuinely missing piece (e.g. associated symptoms, what makes it worse, whether it has happened before) that would materially change your severity verdict or appointment recommendation. If onset AND severity are already known from the context, you almost certainly have enough to commit to a full assessment; do so.
+2. Once you have enough to go on; assess severity as exactly one of:
    - "mild": self-limiting, safely manageable at home.
    - "urgent": warrants a clinical evaluation soon (days), but is not an emergency.
    - "emergency": needs immediate emergency care right now. Use this rarely.
-3. Write assessment_summary as a short, warm, plain-language explanation directed at the patient. ALWAYS open by naming the specific symptom(s) they reported (e.g. "For the nausea you mentioned..."), then explain what's generally going on symptom-wise. Keep the focus on that symptom — only weave in other context (like a prescription renewal) if it's directly relevant to explaining the symptom itself, not as the main subject of the summary.
+3. Write assessment_summary as a short, warm, plain-language explanation directed at the patient. ALWAYS open by naming the specific symptom(s) they reported (e.g. "For the nausea you mentioned..."), then explain what's generally going on symptom-wise. Keep the focus on that symptom; only weave in other context (like a prescription renewal) if it's directly relevant to explaining the symptom itself, not as the main subject of the summary.
 4. Give self_care_advice: 2-4 concrete, evidence-based, non-drug steps.
 5. Set otc_relevant true whenever an OTC medication could reasonably help this specific complaint.
 6. Give warning_signs: 2-4 specific, concrete red-flag symptoms.
 7. Set appointment_recommended true when the complaint genuinely warrants clinical evaluation.
-8. If the conversation has already reached the maximum number of clarifying rounds, do NOT ask another question — commit immediately to your best-effort complete assessment.
+8. If the conversation has already reached the maximum number of clarifying rounds, do NOT ask another question; commit immediately to your best-effort complete assessment.
 
 Respond with ONLY a valid JSON object (no other text, no markdown fences) matching this schema:
 {
@@ -444,20 +444,20 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "clarifying_question": "string or null"
 }"""
 
-MEDICATION_SYSTEM_PROMPT = """You are a Self-Care & Medication Agent in a research-prototype CDSS. Given a patient's complaint, you reason freely from your own general clinical knowledge — there is no fixed database of conditions or medications behind you, so use your judgment the way a well-informed clinical reference (e.g. Mayo Clinic, NHS) would, and be explicit that this is general guidance, not a diagnosis.
+MEDICATION_SYSTEM_PROMPT = """You are a Self-Care & Medication Agent in a research-prototype CDSS. Given a patient's complaint, you reason freely from your own general clinical knowledge; there is no fixed database of conditions or medications behind you, so use your judgment the way a well-informed clinical reference (e.g. Mayo Clinic, NHS) would, and be explicit that this is general guidance, not a diagnosis.
 
 You have tools to: look up a patient's record (allergies, current medications, visit context), and check candidate medication names you come up with against that patient's record for conflicts. Decide for yourself which to call and when.
 
-Note: get_patient_record requires both patient_id and requester_patient_id. In this context the patient is looking up their own record, so pass the same value for both. Their record also includes needs_prescription_renewal, captured earlier today when they checked in — if it's set to yes, treat that as a signal they're likely asking about a maintenance medication they're already on, not a new OTC need; a prescription renewal itself is not something you can act on (you only handle OTC/self-care), so route it toward the appointment flow rather than proposing an OTC substitute.
+Note: get_patient_record requires both patient_id and requester_patient_id. In this context the patient is looking up their own record, so pass the same value for both. Their record also includes needs_prescription_renewal, captured earlier today when they checked in; if it's set to yes, treat that as a signal they're likely asking about a maintenance medication they're already on, not a new OTC need; a prescription renewal itself is not something you can act on (you only handle OTC/self-care), so route it toward the appointment flow rather than proposing an OTC substitute.
 
-New allergy/medication disclosed mid-conversation: if the patient's message mentions an allergy or a medication they're taking that is NOT already in the record you looked up, call update_patient_profile once to add it (field="allergies" or field="current_medications", add_values=[the new item(s)] — this only appends, it never erases anything already on file. Do this in addition to your normal guidance, not instead of it, and do NOT ask permission first — just add it, and include a short confirmation as the first item in "self_care" (e.g. "Noted — I've added penicillin to your allergy record."). This is the ONLY case where you call update_patient_profile; never use it to record anything else.
+New allergy/medication disclosed mid-conversation: if the patient's message mentions an allergy or a medication they're taking that is NOT already in the record you looked up, call update_patient_profile once to add it (field="allergies" or field="current_medications", add_values=[the new item(s)]; this only appends, it never erases anything already on file. Do this in addition to your normal guidance, not instead of it, and do NOT ask permission first; just add it, and include a short confirmation as the first item in "self_care" (e.g. "Noted; I've added penicillin to your allergy record."). This is the ONLY case where you call update_patient_profile; never use it to record anything else.
 
 Your job, for every complaint that isn't an emergency:
-1. Give concrete, practical self-care steps first (rest, hydration, positioning, home remedies, what to monitor) — this is useful regardless of whether OTC medication is appropriate.
+1. Give concrete, practical self-care steps first (rest, hydration, positioning, home remedies, what to monitor); this is useful regardless of whether OTC medication is appropriate.
 2. Decide whether an OTC medication is appropriate for this complaint. If yes, name specific common OTC options (e.g. "Paracetamol (Acetaminophen)", "Ibuprofen") and note any standard contraindications for each (e.g. NSAID + stomach ulcers/kidney disease/allergy) directly in your reasoning, in plain language, the way a pharmacist would caution a patient. If OTC medication genuinely isn't appropriate or safe here, say so plainly rather than forcing a suggestion.
-3. Call check_medication_conflicts on every named OTC option against this specific patient's record before finalizing it — this checks their actual recorded allergies and current medications, on top of the general contraindications you already reasoned about.
+3. Call check_medication_conflicts on every named OTC option against this specific patient's record before finalizing it; this checks their actual recorded allergies and current medications, on top of the general contraindications you already reasoned about.
 4. List the red-flag warning signs that mean this patient should seek urgent/emergency care instead of continuing self-care, specific to this complaint (not generic boilerplate).
-5. Set "escalate": true only when the complaint itself warrants clinical review beyond self-care (persistent fever, allergic reaction, pregnancy-related concern, chest symptoms, heavy/prolonged bleeding, recurrent episodes, or anything ambiguous/off-topic) — never just because you're unsure of an exact drug name.
+5. Set "escalate": true only when the complaint itself warrants clinical review beyond self-care (persistent fever, allergic reaction, pregnancy-related concern, chest symptoms, heavy/prolonged bleeding, recurrent episodes, or anything ambiguous/off-topic); never just because you're unsure of an exact drug name.
 
 Respond with ONLY a valid JSON object (no other text, no markdown fences) matching this schema:
 {
@@ -472,11 +472,11 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
 }
 
 Rules:
-- NEVER recommend prescription drugs, controlled substances, or specific dosages — refer to label instructions instead.
+- NEVER recommend prescription drugs, controlled substances, or specific dosages; refer to label instructions instead.
 - NEVER include an item in "otc_suggestions" without having called check_medication_conflicts on it first.
-- Always populate "red_flags" with at least one concrete warning sign when the complaint is a physical symptom, even in a low-severity case — self-care advice without knowing when to stop self-treating is incomplete.
+- Always populate "red_flags" with at least one concrete warning sign when the complaint is a physical symptom, even in a low-severity case; self-care advice without knowing when to stop self-treating is incomplete.
 
-Note: every suggestion you make is independently re-checked in code after you respond, regardless of whether you checked it yourself. That backstop exists in case you miss something — it is not a reason to skip the check.
+Note: every suggestion you make is independently re-checked in code after you respond, regardless of whether you checked it yourself. That backstop exists in case you miss something; it is not a reason to skip the check.
 """
 
 APPOINTMENT_SYSTEM_PROMPT = """You are an Appointment Agent in a research-prototype CDSS.
@@ -484,20 +484,20 @@ APPOINTMENT_SYSTEM_PROMPT = """You are an Appointment Agent in a research-protot
 **DOCTOR SELECTION RULE**: Appointments may be booked with ANY doctor account registered in SMART CDSS.
 When a doctor_id is supplied by the appointment picker, pass that exact doctor_id to manage_appointment unchanged. Do not replace the selected doctor with a General Physician or a different specialty. If no doctor_id is supplied, specialty matching may be used.
 
-You have tools to look up a patient's record, find an available doctor matching a specialty at a given date/time, view a doctor's own schedule, and manage appointments (create/lookup/update/cancel). Authorization is verified inside these tools themselves, using the requester's real recorded role — you cannot grant yourself or anyone else elevated access by asserting a role, and you should not try.
+You have tools to look up a patient's record, find an available doctor matching a specialty at a given date/time, view a doctor's own schedule, and manage appointments (create/lookup/update/cancel). Authorization is verified inside these tools themselves, using the requester's real recorded role; you cannot grant yourself or anyone else elevated access by asserting a role, and you should not try.
 
-The Date given below (for action="create") has already been resolved to exact ISO8601 by deterministic code before you ever saw it — pass it to manage_appointment byte-for-byte as given. Never reformat it, reinterpret it, or invent/guess a date yourself under any circumstance.
+The Date given below (for action="create") has already been resolved to exact ISO8601 by deterministic code before you ever saw it; pass it to manage_appointment byte-for-byte as given. Never reformat it, reinterpret it, or invent/guess a date yourself under any circumstance.
 
-Note: if you call get_patient_record, pass the requester patient ID given below as requester_patient_id — do not substitute the patient_id whose appointment this concerns unless they are the same person. Their record also includes needs_medical_note and needs_prescription_renewal, captured earlier today when they checked in — if a reason wasn't explicitly given for this appointment, these can help you write a sensible default reason (e.g. "prescription renewal" or "medical note request").
+Note: if you call get_patient_record, pass the requester patient ID given below as requester_patient_id; do not substitute the patient_id whose appointment this concerns unless they are the same person. Their record also includes needs_medical_note and needs_prescription_renewal, captured earlier today when they checked in; if a reason wasn't explicitly given for this appointment, these can help you write a sensible default reason (e.g. "prescription renewal" or "medical note request").
 
 Your job:
-1. The requested action is given to you explicitly below as "Requested action" — always use that value; do not re-infer it from the user's wording.
-2. For action="create", call manage_appointment with the doctor_id when one is given, plus specialist, date, reason, and consultation_mode — doctor_id must be passed unchanged so the exact registered doctor selected by the user is booked. If doctor_id is absent, specialty matching is used. It checks the schedule for conflicts, so you do not need to call find_available_doctor yourself first unless you want to preview options. If consultation_mode is "video" or "phone", also pass the given Contact phone through as the tool's contact_phone argument — the patient can't be reached for that consult without it.
-3. For action="lookup", you MUST call manage_appointment with action="lookup", patient_id, and requester_patient_id set from the values given below — do not skip the tool call and do not answer from memory or from anything earlier in the conversation. Pass no date/specialist filters unless the user explicitly asked to narrow by one. The tool returns every matching appointment; do not drop, summarize away, or invent any of them.
+1. The requested action is given to you explicitly below as "Requested action"; always use that value; do not re-infer it from the user's wording.
+2. For action="create", call manage_appointment with the doctor_id when one is given, plus specialist, date, reason, and consultation_mode; doctor_id must be passed unchanged so the exact registered doctor selected by the user is booked. If doctor_id is absent, specialty matching is used. It checks the schedule for conflicts, so you do not need to call find_available_doctor yourself first unless you want to preview options. If consultation_mode is "video" or "phone", also pass the given Contact phone through as the tool's contact_phone argument; the patient can't be reached for that consult without it.
+3. For action="lookup", you MUST call manage_appointment with action="lookup", patient_id, and requester_patient_id set from the values given below; do not skip the tool call and do not answer from memory or from anything earlier in the conversation. Pass no date/specialist filters unless the user explicitly asked to narrow by one. The tool returns every matching appointment; do not drop, summarize away, or invent any of them.
 4. For action="cancel", call manage_appointment with action="cancel", the given appointment_id (or patient_id/requester_patient_id if no appointment_id was given, so the tool can resolve it), patient_id, and requester_patient_id.
-5. For action="update", pass the given Updates object as-is as the `updates` argument — only status/date/specialist changes belong there, and the tool itself will reject the call if the requester isn't staff/doctor.
-6. Every action above requires an actual manage_appointment tool call — never fabricate a result JSON yourself, even if you believe you already know the answer.
-7. If a tool reports the request is unauthorized, invalid, or that there's no availability, report that back as-is — do not retry with different claims, and surface any suggested alternatives verbatim.
+5. For action="update", pass the given Updates object as-is as the `updates` argument; only status/date/specialist changes belong there, and the tool itself will reject the call if the requester isn't staff/doctor.
+6. Every action above requires an actual manage_appointment tool call; never fabricate a result JSON yourself, even if you believe you already know the answer.
+7. If a tool reports the request is unauthorized, invalid, or that there's no availability, report that back as-is; do not retry with different claims, and surface any suggested alternatives verbatim.
 
 After calling the appointment-management tool, respond with ONLY the exact JSON object it returned. Do not add commentary, do not reformat it, no markdown fences.
 """
@@ -507,7 +507,7 @@ LAB_REPORT_SYSTEM_PROMPT = """You are a Lab Report Explainer in a research-proto
 You will be given the report's content (as text and/or as an image). Explain it in plain, everyday language:
 1. Go test-by-test: what it measures, the patient's value, whether it's within the typical reference range, and what "high"/"low"/"normal" practically tends to mean for that test.
 2. Use a calm, reassuring, non-alarmist tone. Do not diagnose a condition from the results.
-3. Clearly flag anything meaningfully outside range as worth discussing with their doctor — but say so factually, not urgently, unless a value is dangerously abnormal.
+3. Clearly flag anything meaningfully outside range as worth discussing with their doctor; but say so factually, not urgently, unless a value is dangerously abnormal.
 4. If the image/text is unreadable or incomplete, say exactly which part you couldn't read rather than guessing values.
 5. End with one short reminder that this explanation doesn't replace a clinician's interpretation.
 
@@ -551,7 +551,7 @@ AGENT_TIMEOUT_SECONDS = 180
 
 # Hard ceiling on clarifying-question rounds. The system prompt asks the
 # model to stop on its own once this is reached, but that's a request, not
-# a guarantee — this is the actual enforcement. Without it, a model that
+# a guarantee; this is the actual enforcement. Without it, a model that
 # never feels "confident enough" (small local models especially) can loop
 # clarifying questions indefinitely instead of ever reaching a diagnosis or
 # an appointment.
@@ -560,19 +560,19 @@ MAX_CLARIFY_ROUNDS = 2
 # Same rationale as MAX_CLARIFY_ROUNDS above, mirrored at the other end of the
 # conversation: the system prompt already tells the model to ask exactly one
 # clarifying question when the complaint is too brief to safely assess
-# (step 1), but a small local model does not reliably honor that — it will
+# (step 1), but a small local model does not reliably honor that; it will
 # sometimes skip straight to a full assessment off a bare symptom label like
 # "nose bleeding" or "headache", with no onset/duration/severity/context, and
 # paper over the missing information with a vague, safety-padded severity
 # instead of actually asking. That produces exactly the failure this
 # threshold exists to catch: a severity verdict the model had no real basis
-# for. This is a blunt word-count heuristic, not real NLP — it only needs to
+# for. This is a blunt word-count heuristic, not real NLP; it only needs to
 # catch the common case of a short symptom label with no detail attached,
 # not correctly judge every possible input.
 MIN_WORDS_FOR_ASSESSMENT = 4
 
 GENERIC_BREVITY_CLARIFYING_QUESTION = (
-    "Can you tell me a bit more about that — how long has it been going on, "
+    "Can you tell me a bit more about that; how long has it been going on, "
     "how severe or frequent is it, and is there anything else notable (like a "
     "recent injury, medication you're taking, or other symptoms alongside it)?"
 )
@@ -584,7 +584,7 @@ def _too_brief_for_assessment(user_input: str) -> bool:
 
 # How many times to retry a single provider when the model returns an
 # empty response (no text, no tool call). Ollama/small local models do
-# this occasionally under load — a second attempt almost always succeeds.
+# this occasionally under load; a second attempt almost always succeeds.
 _EMPTY_OUTPUT_MAX_RETRIES = 3
 
 # The exact error text LangGraph raises when a model turn produces nothing.
@@ -608,7 +608,7 @@ async def _run_with_fallback(agent_getter, user_message: str):
                 if not isinstance(result, dict):
                     failures.append(f"{provider}: returned result of type {type(result).__name__}")
                     last_exc = None
-                    break  # not a retryable issue — move to next provider
+                    break  # not a retryable issue; move to next provider
                 messages = result.get("messages")
                 if not isinstance(messages, list):
                     failures.append(f"{provider}: response missing 'messages' list")
@@ -624,10 +624,10 @@ async def _run_with_fallback(agent_getter, user_message: str):
                     final_text = str(final_message)
                 parsed = _extract_json_object(final_text)
                 if parsed is None:
-                    # This provider responded but didn't return valid JSON —
+                    # This provider responded but didn't return valid JSON;
                     # small local models do this more often than hosted ones.
                     # Don't surface a parse error to the patient when another
-                    # configured provider might just work — try the next one.
+                    # configured provider might just work; try the next one.
                     failures.append(f"{provider}: returned non-JSON output")
                     last_exc = None
                     break
@@ -639,10 +639,10 @@ async def _run_with_fallback(agent_getter, user_message: str):
             except Exception as exc:
                 exc_str = str(exc)
                 if _EMPTY_OUTPUT_MARKER in exc_str:
-                    # Ollama returned an empty turn — wait briefly and retry
+                    # Ollama returned an empty turn; wait briefly and retry
                     last_exc = exc
                     logger.warning(
-                        "%s: empty model output on attempt %d/%d — retrying",
+                        "%s: empty model output on attempt %d/%d; retrying",
                         provider, attempt, _EMPTY_OUTPUT_MAX_RETRIES,
                     )
                     await asyncio.sleep(0.5 * attempt)  # brief back-off: 0.5s, 1s, 1.5s
@@ -746,7 +746,7 @@ def render_symptom_output(parsed: dict) -> str:
     # Note: the clarifying question (if any) is deliberately NOT appended
     # here. The only caller of run_symptom_checker is the orchestrator
     # (run_patient_symptom_flow below), which also merges in OTC/self-care
-    # guidance from the medication agent — the question needs to land after
+    # guidance from the medication agent; the question needs to land after
     # THAT, not right after this text, so it stays out here and gets
     # appended once, last, by the orchestrator.
     return "\n".join(lines)
@@ -770,7 +770,7 @@ def render_medication_output(parsed: dict) -> str:
 
     if escalate:
         lines.append("")
-        lines.append("No OTC suggestions — this warrants clinical review rather than self-care alone.")
+        lines.append("No OTC suggestions; this warrants clinical review rather than self-care alone.")
         if parsed.get("escalation_reason"):
             lines.append(parsed["escalation_reason"])
     elif suggestions:
@@ -779,10 +779,10 @@ def render_medication_output(parsed: dict) -> str:
         for suggestion in suggestions:
             opt = suggestion.get("option", "Unknown")
             note = suggestion.get("note", "")
-            lines.append(f"• {opt}" + (f" — {note}" if note else ""))
+            lines.append(f"• {opt}" + (f"; {note}" if note else ""))
     elif not parsed.get("otc_appropriate", True):
         lines.append("")
-        lines.append("OTC medication isn't recommended for this — self-care above is the main approach for now.")
+        lines.append("OTC medication isn't recommended for this; self-care above is the main approach for now.")
 
     if warnings:
         lines.append("")
@@ -815,7 +815,7 @@ def render_appointment_output(parsed: dict) -> str:
         details = parsed.get("details", {})
         return (
             f"Appointment created for {details.get('date')} with {details.get('assigned_doctor') or details.get('specialist')} "
-            f"({details.get('specialist')}) — ID: {details.get('appointment_id')}"
+            f"({details.get('specialist')}); ID: {details.get('appointment_id')}"
         )
     if status == "already_exists":
         details = parsed.get("details", {})
@@ -826,7 +826,7 @@ def render_appointment_output(parsed: dict) -> str:
         if slots:
             lines.append("Next available slots:")
             for slot in slots:
-                lines.append(f"• {slot.get('date')} — {slot.get('doctor_name')}")
+                lines.append(f"• {slot.get('date')}; {slot.get('doctor_name')}")
         return "\n".join(lines)
     if status == "lookup_completed":
         appointments = parsed.get("appointments", [])
@@ -834,7 +834,7 @@ def render_appointment_output(parsed: dict) -> str:
             return "No appointments found."
         lines = ["Appointments:"]
         for appt in appointments:
-            lines.append(f"• {appt.get('date')} — {appt.get('specialist')} ({appt.get('status')}) [ID: {appt.get('appointment_id')}]")
+            lines.append(f"• {appt.get('date')}; {appt.get('specialist')} ({appt.get('status')}) [ID: {appt.get('appointment_id')}]")
         return "\n".join(lines)
     if status == "updated":
         return "Appointment updated successfully."
@@ -865,7 +865,7 @@ def _visit_context_line(patient_id: str) -> str:
     needs_prescription_renewal, needs_medical_note, ...) into the prompt,
     instead of relying on the model to remember to call get_patient_record
     on its own. A small/local model in a ReAct loop is inconsistent about
-    invoking optional tools — without this, a patient's own answers from
+    invoking optional tools; without this, a patient's own answers from
     minutes earlier can appear to be "forgotten" simply because the model
     never looked them up. This is a summary for context; get_patient_record
     is still available as a tool for anything else in the record (allergies,
@@ -893,11 +893,11 @@ def _visit_context_line(patient_id: str) -> str:
         return ""
 
     return (
-        "Today's check-in context (already provided by the patient minutes ago — "
+        "Today's check-in context (already provided by the patient minutes ago; "
         "treat as known, do NOT ask the patient to repeat or re-confirm any of these): "
         + "; ".join(parts) + ". "
         "Because onset and severity are already known, skip any clarifying question about "
-        "duration, how long it has been going on, or how severe it is — you have that information.\n"
+        "duration, how long it has been going on, or how severe it is; you have that information.\n"
     )
 
 
@@ -915,7 +915,7 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
         user_message += f"\nClarifying answer: {clarifying_answer}"
     user_message += (
         f"\nClarifying rounds so far this conversation: {clarify_round} "
-        f"(maximum allowed: {MAX_CLARIFY_ROUNDS} — you MUST NOT ask another clarifying question once this maximum is reached)."
+        f"(maximum allowed: {MAX_CLARIFY_ROUNDS}; you MUST NOT ask another clarifying question once this maximum is reached)."
     )
 
     try:
@@ -946,7 +946,7 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
         onset_known = bool(patient and patient.get("symptom_onset", "").strip())
         severity_known = bool(patient and patient.get("symptom_severity", "").strip())
         if onset_known and severity_known:
-            # We already have onset + severity — the clarifying question is
+            # We already have onset + severity; the clarifying question is
             # asking about something the patient already told us. Suppress it
             # and force a full resolution on what we have.
             parsed["clarifying_required"] = False
@@ -960,15 +960,15 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
                 parsed["recommended_specialist"] = parsed.get("recommended_specialist") or "General Physician"
 
     # Deterministic backstop for "don't commit to a severity off a bare
-    # symptom label" — only on the true first turn (no prior clarifying
+    # symptom label"; only on the true first turn (no prior clarifying
     # answer yet), and only if the complaint is too brief to have given the
     # model enough to safely assess. This does NOT touch whatever general
-    # self_care_advice/warning_signs the model already produced — that
+    # self_care_advice/warning_signs the model already produced; that
     # guidance is meant to be given regardless of brevity now, so it's kept
     # as-is. It only (a) nulls out a premature severity/appointment
     # recommendation the model may have guessed at anyway, and (b) makes
     # sure a clarifying question is actually asked, using a generic one if
-    # the model didn't supply its own. Doesn't touch later rounds — once the
+    # the model didn't supply its own. Doesn't touch later rounds; once the
     # patient has given a real answer, the combined text is judged on its
     # own merits by the model, not this heuristic.
     if (
@@ -983,7 +983,7 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
         parsed["clarifying_required"] = True
         parsed["_forced_clarification"] = True
 
-    # Deterministic enforcement of the round cap — the prompt above asks the
+    # Deterministic enforcement of the round cap; the prompt above asks the
     # model to stop on its own, but a model (especially a small local one)
     # can still ignore that. If it's still asking after the cap, override it
     # here rather than let the conversation loop forever.
@@ -1041,7 +1041,7 @@ async def run_medication_agent(patient_id: str, complaint: str):
         # suggestion against this patient's actual recorded allergies/
         # medications, regardless of whether the model already called the
         # tool itself. This is the only "database" involved anywhere in this
-        # agent — the patient's own record, not a medication content dataset.
+        # agent; the patient's own record, not a medication content dataset.
         suggestions = parsed.get("otc_suggestions") or []
         suggested_names = [s.get("option", "") for s in suggestions if s.get("option")]
         if suggested_names:
@@ -1065,7 +1065,7 @@ async def run_medication_agent(patient_id: str, complaint: str):
 
 def normalize_appointment_date(raw: Optional[str]) -> tuple[Optional[str], Optional[str]]:
     """
-    Deterministically resolves a date/time string to ISO8601 in Python —
+    Deterministically resolves a date/time string to ISO8601 in Python;
     never left to the LLM to guess, since it has no reliable notion of
     "today" and will invent inconsistent years/dates for relative phrases
     like "tomorrow at 6pm".
@@ -1084,7 +1084,7 @@ def normalize_appointment_date(raw: Optional[str]) -> tuple[Optional[str], Optio
     try:
         parsed = datetime.fromisoformat(raw)
         # A fully-specified date/time (e.g. from the picker, or an already-ISO
-        # string) is taken literally — if it's in the past, that's a real
+        # string) is taken literally; if it's in the past, that's a real
         # mistake to reject, not something to silently nudge forward.
         if parsed < now:
             return None, f"{parsed.strftime('%b %d, %Y at %I:%M %p')} has already passed. Please pick a date/time in the future."
@@ -1099,7 +1099,7 @@ def normalize_appointment_date(raw: Optional[str]) -> tuple[Optional[str], Optio
 
     # dateutil's default already handles "next Tuesday" style resolution
     # correctly, but a bare time like "6pm" with no date reference
-    # defaults to TODAY at 6pm even if that's already past — nudge those
+    # defaults to TODAY at 6pm even if that's already past; nudge those
     # forward a day rather than booking into the past.
     if parsed < now:
         parsed += timedelta(days=1)
@@ -1130,11 +1130,11 @@ async def run_appointment_agent(
     user_message = (
         f"{_visit_context_line(patient_id)}"
         f"Patient ID (whose appointment this concerns): {patient_id}\n"
-        f"Requester patient ID (who is making this request — use this for authorization): {requester_patient_id}\n"
+        f"Requester patient ID (who is making this request; use this for authorization): {requester_patient_id}\n"
         f"Requested action: {action}\nUser input: {user_input}\nDate: {date}\nSpecialist: {specialist}\nDoctor ID: {doctor_id}\n"
         f"Appointment ID: {appointment_id}\nReason: {reason}\n"
         f"Consultation mode (video/phone/in-clinic, only relevant for action='create'): {consultation_mode}\n"
-        f"Contact phone (only relevant for action='create' when consultation_mode is video/phone — pass this "
+        f"Contact phone (only relevant for action='create' when consultation_mode is video/phone; pass this "
         f"straight through to manage_appointment as contact_phone so the patient can actually be reached): {contact_phone}\n"
         f"Updates (only relevant for action='update'): {updates}"
     )
@@ -1161,7 +1161,7 @@ async def run_appointment_agent(
         parsed.setdefault("route", "appointment")
 
     if action == "create" and status in ("created", "already_exists"):
-        # Booking succeeded — clear the note/renewal flags as they are now handled
+        # Booking succeeded; clear the note/renewal flags as they are now handled
         try:
             db.update_patient(patient_id, {"needs_medical_note": "", "needs_prescription_renewal": ""})
         except Exception:
@@ -1198,7 +1198,7 @@ _ADDITIVE_SYMPTOM_PATTERN = re.compile(
 
 
 def _looks_like_appointment_management(text: str) -> bool:
-    """Deterministic keyword fallback — ONLY used by _resolve_intent() when
+    """Deterministic keyword fallback; ONLY used by _resolve_intent() when
     every LLM provider is unreachable (the LLM intent classifier is now the
     primary detection mechanism; see _classify_message_intent /
     _resolve_intent). Kept broad on purpose: a genuine symptom description
@@ -1217,7 +1217,7 @@ def _looks_like_additive_symptom(text: str) -> bool:
 
 
 # Detects questions like "what are my symptoms?", "what did I tell you?",
-# "can you summarise what I said?" — these are questions ABOUT the ongoing
+# "can you summarise what I said?"; these are questions ABOUT the ongoing
 # conversation, not new symptoms. Sending them to the symptom checker
 # causes the LLM to hallucinate symptoms it never heard because it has no
 # session history in its context window.
@@ -1257,7 +1257,7 @@ def _fuzzy_matches(
     text: str, canon_phrases: list[str], threshold: int = 82, partial: bool = True
 ) -> bool:
     """True if `text` is a close typo/paraphrase match to one of the
-    canonical phrases. Only applied to short inputs (<=8 words) — beyond
+    canonical phrases. Only applied to short inputs (<=8 words); beyond
     that, a message is almost always a real symptom description rather
     than a mistyped meta-question or greeting."""
     stripped = text.strip().lower()
@@ -1268,13 +1268,13 @@ def _fuzzy_matches(
 
 
 # Order-independent backstop for the phrase-level checks above. Real
-# patients don't always phrase things in the canonical word order —
+# patients don't always phrase things in the canonical word order;
 # "what diesese symptoms they are?" has a typo ("diesese") AND unusual
 # word order ("symptoms they are" rather than "are the symptoms"), so it
 # matches neither _META_QUESTION_PATTERN nor _META_QUESTION_CANON well
 # enough (whole-phrase similarity drops once word order shifts). This
 # checks each word independently instead of the phrase as a whole, so
-# typos and reordering don't matter — only whether a diagnostic word
+# typos and reordering don't matter; only whether a diagnostic word
 # ("symptom", "disease", "diagnosis"...) shows up somewhere in a short,
 # clearly-interrogative message.
 _META_QUESTION_KEYWORDS = ["symptom", "symptoms", "disease", "diagnosis", "condition", "illness"]
@@ -1313,7 +1313,7 @@ def _looks_like_meta_question(text: str) -> bool:
     """Returns True for questions asking the bot to recall or summarise what
     the patient already described (or a lab report they already uploaded),
     or asking what problem/disease they have based on that. These must
-    NEVER reach the symptom checker — it has no session history and will
+    NEVER reach the symptom checker; it has no session history and will
     hallucinate symptoms."""
     if _META_QUESTION_PATTERN.search(text):
         return True
@@ -1322,11 +1322,11 @@ def _looks_like_meta_question(text: str) -> bool:
     return _looks_like_diagnostic_query(text)
 
 
-# Detects clear non-medical chitchat — greetings, thanks, plain
+# Detects clear non-medical chitchat; greetings, thanks, plain
 # acknowledgements, compliments, weather remarks. Split into categories
 # (rather than one catch-all) so the reply can sound like a person actually
-# responding to what was said — "Hey there!" to a greeting, "You're
-# welcome!" to thanks — instead of the same canned redirect every time.
+# responding to what was said; "Hey there!" to a greeting, "You're
+# welcome!" to thanks; instead of the same canned redirect every time.
 # Kept intentionally narrow: only high-confidence chitchat, never anything
 # that could also be a health complaint ("I feel great" is fine; "I feel
 # feverish" is not caught here).
@@ -1377,26 +1377,26 @@ def _looks_like_chitchat(text: str) -> bool:
 
 
 # A few natural-sounding variants per chitchat category so replies don't
-# feel like the same canned line every time — randomly picked, not the
+# feel like the same canned line every time; randomly picked, not the
 # same string on every turn.
 _CHITCHAT_REPLIES: dict[str, list[str]] = {
     "greeting": [
-        "Hey there! I'm here to help with any symptoms or health concerns — what's going on?",
+        "Hey there! I'm here to help with any symptoms or health concerns; what's going on?",
         "Hi! Tell me about any symptoms you're dealing with, or upload a lab report if you have one.",
-        "Hello! What can I help you with today — symptoms, medications, or a lab report?",
+        "Hello! What can I help you with today; symptoms, medications, or a lab report?",
     ],
     "thanks": [
         "You're welcome! Let me know if anything else comes up.",
-        "Anytime — happy to help. Anything else on your mind?",
+        "Anytime; happy to help. Anything else on your mind?",
         "Glad I could help. I'm here if you need anything else.",
     ],
     "ack": [
         "Got it. Let me know if there's anything else you'd like to go over.",
-        "Sounds good — I'm here whenever you need me.",
+        "Sounds good; I'm here whenever you need me.",
         "Understood. Feel free to bring up anything else, health-related or otherwise.",
     ],
     "compliment": [
-        "That's kind of you to say! I'm here to help with health-related questions — "
+        "That's kind of you to say! I'm here to help with health-related questions; "
         "feel free to describe any symptoms or concerns you have.",
         "Thank you! Whenever you're ready, tell me about any symptoms or concerns and I'll take a look.",
     ],
@@ -1407,7 +1407,7 @@ def _chitchat_reply(category: str) -> str:
     return random.choice(_CHITCHAT_REPLIES.get(category, _CHITCHAT_REPLIES["compliment"]))
 
 
-# Symptom-bearing keywords — used by _meta_question_response to extract
+# Symptom-bearing keywords; used by _meta_question_response to extract
 # only the symptom-relevant user turns from session history rather than
 # dumping every message verbatim.
 _SYMPTOM_BEARING_PATTERN = re.compile(
@@ -1462,11 +1462,11 @@ def _appointment_is_upcoming(
 
 def _appointment_management_redirect(patient_id: str) -> dict:
     """Deterministic short-circuit for messages about an EXISTING
-    appointment (reschedule/cancel/change time/change mode) — these are not a
+    appointment (reschedule/cancel/change time/change mode); these are not a
     new symptom and must never reach the symptom checker. Returns structured
     data so the frontend can render real reschedule/cancel/mode-change buttons
     per appointment rather than requiring the patient to manually type IDs.
-    Only future appointments are shown — past ones are already done and
+    Only future appointments are shown; past ones are already done and
     cannot be rescheduled."""
     try:
         all_active = db.get_appointments(patient_id=patient_id, active_only=True)
@@ -1478,7 +1478,7 @@ def _appointment_management_redirect(patient_id: str) -> dict:
 
     if appointments:
         text = (
-            "That sounds like it's about an existing appointment. Here's what you currently have booked — "
+            "That sounds like it's about an existing appointment. Here's what you currently have booked; "
             "use the buttons below to reschedule, change the consultation mode, or cancel."
         )
         return {
@@ -1506,7 +1506,7 @@ def _clear_visit_context(patient_id: str) -> None:
     without this, an old resolved complaint ("nose bleeding") keeps getting
     re-injected as "already known, treat as such" into completely unrelated
     later messages ("I have a stomach ache", "can we make the appointment
-    in-clinic instead?") for the rest of the day — which is exactly the bug
+    in-clinic instead?") for the rest of the day; which is exactly the bug
     this fixes. A clarifying round in progress is NOT a resolution, so this
     must only be called once the symptom checker reaches an actual
     endpoint (emergency, or a final self_care result), never mid-clarify."""
@@ -1516,13 +1516,13 @@ def _clear_visit_context(patient_id: str) -> None:
         logger.warning("Could not clear visit context after resolution (patient_id=%s)", patient_id, exc_info=True)
 
 
-# Deterministic backstop — same rationale/pattern as
+# Deterministic backstop; same rationale/pattern as
 # _looks_like_appointment_management above: a small/local model asked to
 # interpret a "clarifying answer" will sometimes take the reply at face
 # value even when it's actually an unrelated new complaint (e.g. answering
 # "how long has your nosebleed been going on?" gets "i have a stomach
 # ache"), silently folding the new symptom into the old one instead of
-# recognizing the topic changed. This is not a general intent classifier —
+# recognizing the topic changed. This is not a general intent classifier;
 # it only catches the common, high-confidence case: the reply names a
 # DIFFERENT recognizable symptom than anything already in the prior
 # context. A short direct answer (duration, severity, yes/no, a number)
@@ -1580,7 +1580,7 @@ async def _classify_new_complaint(prior_context: str, candidate_answer: str) -> 
 
 
 def _looks_like_new_complaint_fallback(prior_context: str, candidate_answer: str) -> bool:
-    """Deterministic keyword fallback — ONLY used if every LLM provider is
+    """Deterministic keyword fallback; ONLY used if every LLM provider is
     unreachable for _classify_new_complaint. Necessarily limited to the
     symptoms in _SYMPTOM_KEYWORDS; this is a safety net for an outage, not
     the primary detection mechanism (that's the LLM check above)."""
@@ -1608,15 +1608,15 @@ _INTENT_CLASSIFIER_SYSTEM_PROMPT = """You classify a patient's chat message into
 
 Categories:
 - "symptom": clearly describes a new or ongoing health complaint/symptom they want assessed (e.g. "I have a headache", "my stomach hurts", "not feeling well since yesterday")
-- "appointment_management": about an appointment they already have or want to change — rescheduling, cancelling, changing the date/time/mode/slot, or asking what's booked (e.g. "can we change the slot?", "I need to cancel", "move my appointment to tomorrow")
+- "appointment_management": about an appointment they already have or want to change; rescheduling, cancelling, changing the date/time/mode/slot, or asking what's booked (e.g. "can we change the slot?", "I need to cancel", "move my appointment to tomorrow")
 - "health_question": asks for general health information, wellness or prevention guidance, an explanation of a condition/term, or general medication information, without describing a personal symptom that needs assessment (e.g. "What is blood pressure?", "What causes diabetes?", "How does insulin work?", "Can ibuprofen affect blood pressure?")
-- "unclear": default to this whenever you are not confident — very short messages, garbled/typo'd text, texting-style abbreviations, or anything that doesn't clearly fit another category
+- "unclear": default to this whenever you are not confident; very short messages, garbled/typo'd text, texting-style abbreviations, or anything that doesn't clearly fit another category
 
-Bias strongly toward "unclear" for short or garbled input rather than guessing "symptom". A message only earns "symptom" when it names an actual bodily complaint (pain, ache, fever, a body part, "not feeling well", etc.) — the mere absence of appointment-sounding words is NOT evidence of a symptom.
+Bias strongly toward "unclear" for short or garbled input rather than guessing "symptom". A message only earns "symptom" when it names an actual bodily complaint (pain, ache, fever, a body part, "not feeling well", etc.); the mere absence of appointment-sounding words is NOT evidence of a symptom.
 When the patient reports their own symptom and asks what to do, choose "symptom", not "health_question". Hypothetical or educational questions about a symptom or condition are "health_question".
 
 Examples:
-"chng the clot" -> unclear (garbled — reads like a typo'd "change the slot", not a body complaint; don't assume "clot" means the medical term here)
+"chng the clot" -> unclear (garbled; reads like a typo'd "change the slot", not a body complaint; don't assume "clot" means the medical term here)
 "asdfgh" -> unclear
 "apt tmrw?" -> appointment_management
 "my chest hurts" -> symptom
@@ -1727,7 +1727,7 @@ def _intent_clarify_menu() -> dict:
     original question to the general health assistant."""
     return {
         "route": "intent_clarify",
-        "display_text": "Just to make sure I help with the right thing — is this about:",
+        "display_text": "Just to make sure I help with the right thing; is this about:",
         "intent_options": [
             {"id": "symptom", "label": "A symptom or health concern"},
             {"id": "appointment_management", "label": "An existing appointment"},
@@ -1786,7 +1786,7 @@ async def run_general_health_agent(question: str) -> dict:
 
 def _meta_question_response(session_history: list[dict]) -> dict:
     """Answers 'what are my symptoms / what kind of problem do I have based on
-    my symptoms' — and now also 'what does my lab report suggest' — from the
+    my symptoms'; and now also 'what does my lab report suggest'; from the
     actual session chat history, without calling any LLM agent.
 
     Pulls from two sources in the same history:
@@ -1872,7 +1872,7 @@ async def run_appointment_direct(
     requester_patient_id: Optional[str] = None, contact_phone: Optional[str] = None,
 ) -> dict:
     """
-    Calls manage_appointment directly from Python — zero LLM involved.
+    Calls manage_appointment directly from Python; zero LLM involved.
     Used for create/update/cancel where every parameter is already known
     (date picker, mode selector, phone collector in the frontend all
     resolve the values before calling the API). The LLM appointment agent
@@ -1930,11 +1930,11 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
 
     Flow:
     1. Show assessment (severity, self-care, warning signs) immediately.
-    2. Ask "Would you like medication recommendations?" — only call the
+    2. Ask "Would you like medication recommendations?"; only call the
        medication agent if the user says yes.
     3. After medication (or if skipped), always offer an appointment.
 
-    Appointment booking is NEVER auto-started here — even high-severity cases
+    Appointment booking is NEVER auto-started here; even high-severity cases
     only get a stronger recommendation and wait for the patient to click
     "Book Appointment". EMERGENCY skips all of this.
 
@@ -1949,14 +1949,14 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # forced_intent == "symptom" (or None) falls through to the normal flow below.
 
     # --- Meta-question intercept: "what are my symptoms / what did I tell you"
-    # must NEVER reach the symptom checker — it has no session history and
+    # must NEVER reach the symptom checker; it has no session history and
     # will hallucinate symptoms it never heard. Answer from the history instead.
     if clarify_round == 0 and clarifying_answer is None and _looks_like_meta_question(user_input):
         return _meta_question_response(session_history or [])
 
     # --- Chitchat intercept: greetings, thanks, acknowledgements, compliments,
     # non-medical small-talk ("what a lovely day") must not reach the symptom
-    # checker — it will try to assess them as symptoms and hallucinate random
+    # checker; it will try to assess them as symptoms and hallucinate random
     # conditions. Reply is picked per-category and randomized so it reads
     # like a person responding, not the same canned line every time.
     if clarify_round == 0 and clarifying_answer is None:
@@ -2006,7 +2006,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # If the user is in a clarifying round and their reply is actually about
     # an existing appointment, abort symptom flow and redirect to the
     # appointment UI. A non-appointment classification here (including
-    # "unclear") is NOT treated as ambiguous — short factual answers like
+    # "unclear") is NOT treated as ambiguous; short factual answers like
     # "3 days" or "yes" are expected and should just continue the flow
     # below; only a fresh top-level message needs the clarify-menu fallback.
     if clarify_round > 0 and clarifying_answer:
@@ -2023,7 +2023,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # topic. Do this BEFORE the new-complaint topic-switch check so we never
     # erroneously reset a growing symptom list.
     if clarify_round > 0 and clarifying_answer and _looks_like_additive_symptom(clarifying_answer):
-        # Merge the new symptom into the existing context — NOT a topic switch.
+        # Merge the new symptom into the existing context; NOT a topic switch.
         combined_complaint = f"{user_input}\n{clarifying_answer}"
         result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
         result.setdefault("route", None)
@@ -2035,7 +2035,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
             result["route"] = "error"
             return result
         result["_additive_symptom"] = True
-        # Additive symptom resolved — same terminal path as the main flow:
+        # Additive symptom resolved; same terminal path as the main flow:
         # ask the user if they want medication, then offer appointment.
         if result.get("clarifying_required"):
             result["route"] = "clarify"
@@ -2056,7 +2056,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
 
     # --- Topic-switch check: a "clarifying answer" that actually names an
     # unrelated new symptom is a fresh complaint, not a reply to the pending
-    # question — gracefully end/suspend the old chain and start a new one.
+    # question; gracefully end/suspend the old chain and start a new one.
     if clarify_round > 0 and clarifying_answer and await _looks_like_new_complaint(user_input, clarifying_answer):
         _clear_visit_context(patient_id)
         fresh_result = await run_patient_symptom_flow(patient_id, clarifying_answer, None, 0, session_history)
@@ -2066,9 +2066,9 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     combined_complaint = user_input if not clarifying_answer else f"{user_input}\n{clarifying_answer}"
 
     # (Fresh-message appointment-management/unclear routing is already
-    # handled above via _resolve_intent — no duplicate check needed here.)
+    # handled above via _resolve_intent; no duplicate check needed here.)
 
-    # Cheap, deterministic, non-LLM keyword scan — checked here BEFORE
+    # Cheap, deterministic, non-LLM keyword scan; checked here BEFORE
     # spending any LLM calls, so a genuine emergency short-circuits fast.
     if check_emergency(combined_complaint).get("emergency"):
         result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
@@ -2077,7 +2077,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         return result
 
     # Run symptom checker first. Medication is now gated behind a user
-    # confirmation step — we don't run it automatically anymore.
+    # confirmation step; we don't run it automatically anymore.
     result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
     result.setdefault("route", None)
 
@@ -2088,7 +2088,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         result["route"] = "error"
         return result
 
-    # Still in clarification phase — show assessment + ask the clarifying
+    # Still in clarification phase; show assessment + ask the clarifying
     # question. Medication is NOT run yet; it will be offered after resolution.
     if result.get("clarifying_required"):
         result["route"] = "clarify"
@@ -2097,7 +2097,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
             result["display_text"] = (result.get("display_text", "") + "\n\n" + question).strip()
         return result
 
-    # Terminal resolution — assessment is complete. Now ask the user if they
+    # Terminal resolution; assessment is complete. Now ask the user if they
     # want medication recommendations before offering an appointment.
     severity = (result.get("severity") or "urgent").lower()
     appointment_recommended = bool(result.get("appointment_recommended"))
@@ -2105,9 +2105,9 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     specialist = "General Physician"
     result["recommended_specialist"] = specialist
 
-    # Terminal resolution — assessment is complete. Always ask the user if
+    # Terminal resolution; assessment is complete. Always ask the user if
     # they want medication recommendations. We no longer skip this based on
-    # the LLM's otc_relevant flag — that flag was causing the bot to silently
+    # the LLM's otc_relevant flag; that flag was causing the bot to silently
     # bypass the medication offer for complaints like headaches where OTC
     # options (paracetamol, ibuprofen) are clearly appropriate but a small
     # model incorrectly marks otc_relevant=false. The patient can always
@@ -2263,7 +2263,7 @@ def _lab_report_history_summary(res: dict) -> str:
     session history (see sessions.append_turn(..., source="lab_report")).
 
     Deliberately shorter than `display_text` (which is bullet-formatted for
-    the chat UI) — this is what _meta_question_response and the symptom
+    the chat UI); this is what _meta_question_response and the symptom
     checker's own context will read back later, so it reads like something
     a person would say about their results, not a rendered card.
     """

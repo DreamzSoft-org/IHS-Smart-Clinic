@@ -1,6 +1,6 @@
 """
 One-time (or re-run-anytime) seeding script: creates the Sheet tabs if
-missing, then pushes rows from local CSVs into them. Safe to re-run — it
+missing, then pushes rows from local CSVs into them. Safe to re-run; it
 clears and rewrites each tab's data rows, leaving headers intact.
 
 Expected CSVs in this folder (same shape as the old MongoDB version, plus
@@ -11,7 +11,7 @@ two new doctor-only columns):
          (e.g. specialty=Cardiology, working_hours_start=09:00, working_hours_end=17:00)
       -- visit_reason/visit_category/needs_prescription_renewal/needs_medical_note
          are populated later by the in-app intake questionnaire, not by this
-         CSV — leave them blank here.
+         CSV; leave them blank here.
   cdss_otc_medications.csv  medication_name,targets,interacts_with,contraindications,usage_note
       -- 'targets' replaces the old single-symptom-target column: a
          comma-separated list of symptom targets this medication covers.
@@ -60,7 +60,7 @@ def seed_people(path: str = "cdss_patients.csv"):
         else:
             patients.append(row)
 
-    # "patients" is deliberately NOT seeded/cleared here — it's SMART CDSS's
+    # "patients" is deliberately NOT seeded/cleared here; it's SMART CDSS's
     # own shared "Patients" sheet, containing real patient records. Wiping
     # its data rows on every seed run would destroy that data. Real patient
     # rows are created organically by the app (create_patient()) the first
@@ -68,7 +68,7 @@ def seed_people(path: str = "cdss_patients.csv"):
     if patients:
         print(
             f"Note: {len(patients)} row(s) in {path} have role=patient (or blank) "
-            "and were skipped — patients now come from SMART CDSS, not this CSV."
+            "and were skipped; patients now come from SMART CDSS, not this CSV."
         )
     for tab, rows in (("doctors", doctors), ("staff", staff)):
         _clear_data_rows(tab)

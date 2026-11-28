@@ -1,5 +1,5 @@
 """
-ReadmissionPredictor — Pure AI-Agent 30-day Readmission Risk Assessment
+ReadmissionPredictor; Pure AI-Agent 30-day Readmission Risk Assessment
 ========================================================================
 Design:
   • Single LLM call with an embedded Chain-of-Thought structure.
@@ -17,7 +17,7 @@ Design:
   • No caching of previous results.  Every call is a fresh invocation.
 
   • If the LLM is unavailable the caller receives an honest "UNKNOWN"
-    placeholder — no fake hard-coded risk is substituted.
+    placeholder; no fake hard-coded risk is substituted.
 """
 
 import os
@@ -50,7 +50,7 @@ class ReadmissionPredictor:
 
     # ------------------------------------------------------------------
     def _init_llm(self):
-        """Initialise LLM — OpenAI first, Groq as fallback."""
+        """Initialise LLM; OpenAI first, Groq as fallback."""
         if self.api_key and self.api_key.startswith("sk-") and len(self.api_key) > 20:
             try:
                 # Single call, temperature=0.0 -> fully deterministic.
@@ -172,7 +172,7 @@ class ReadmissionPredictor:
         """
         prompt = f"""You are a precise clinical AI specialist in 30-day hospital readmission risk.
 
-PATIENT DISCHARGE DATA — use ONLY these exact values:
+PATIENT DISCHARGE DATA; use ONLY these exact values:
   [1] Previous Hospital Admissions : {prev}
   [2] Length of Stay (days)        : {los}
   [3] Emergency Visits (past year) : {ed}
@@ -185,8 +185,8 @@ YOUR ASSESSMENT TASK:
 Output this exact risk percentage and provide the clinical reasoning that justifies it.
 
 MANDATORY REASONING STEPS:
-STEP 1 — Analyse each factor's contribution to the {base_prob}% risk.
-STEP 2 — Explain how the specific combination of these 5 values results in this exact risk.
+STEP 1; Analyse each factor's contribution to the {base_prob}% risk.
+STEP 2; Explain how the specific combination of these 5 values results in this exact risk.
 
 Return ONLY a valid JSON object:
 {{

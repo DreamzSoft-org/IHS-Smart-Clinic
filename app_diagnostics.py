@@ -821,7 +821,7 @@ st.markdown(
         }
 
     
-        /* FINAL LOGIN SELECTBOX FIX — compatible with current Streamlit/BaseWeb */
+        /* FINAL LOGIN SELECTBOX FIX; compatible with current Streamlit/BaseWeb */
         div[data-testid="stSelectbox"] {
             width: 100% !important;
         }
@@ -1033,7 +1033,7 @@ st.markdown(
             text-align: center;
         }
 
-        /* IHS Solutions Menu colors only — no other UI is changed */
+        /* IHS Solutions Menu colors only; no other UI is changed */
         div[data-testid="stVerticalBlock"]:has(.ihs-menu-marker) div[data-testid="stButton"] button {
             color: #172033 !important;
             border-color: rgba(71, 85, 105, 0.16) !important;
@@ -2614,7 +2614,7 @@ def medical_history_tab(user_id: str) -> None:
                 "Medical Conditions",
                 value=history["conditions"],
                 height=140,
-                placeholder="One condition per line, e.g. Diabetes — Type 2 (Diagnosed 2018)",
+                placeholder="One condition per line, e.g. Diabetes; Type 2 (Diagnosed 2018)",
             )
             current_medications = st.text_area(
                 "Current Medications",
@@ -3722,9 +3722,9 @@ def general_diagnostics_page() -> None:
         diagnostic_agent = load_general_diagnostic_agent()
         if diagnostic_agent.llm_available:
             provider_name = (diagnostic_agent.model_type or "online AI").title()
-            st.success(f"Smart e-Health agent ready — {provider_name} mode.")
+            st.success(f"Smart e-Health agent ready; {provider_name} mode.")
         else:
-            st.info("Smart e-Health agent ready — local analysis mode. Add an API key for the full AI report.")
+            st.info("Smart e-Health agent ready; local analysis mode. Add an API key for the full AI report.")
     except Exception as error:
         st.error("The Smart e-Health diagnostic agent could not be loaded.")
         st.code(str(error))
@@ -4114,7 +4114,7 @@ def heart_disease_diagnosis_page() -> None:
                 [("Upsloping", 0), ("Flat", 1), ("Downsloping", 2)],
                 format_func=lambda x: x[0],
             )
-            ca = st.selectbox("Major vessels colored (0–4)", [0, 1, 2, 3, 4])
+            ca = st.selectbox("Major vessels colored (0-4)", [0, 1, 2, 3, 4])
             thal = st.selectbox(
                 "Thalassemia result",
                 [("Unknown/normal code 0", 0), ("Normal", 1),

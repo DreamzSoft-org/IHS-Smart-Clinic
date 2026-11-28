@@ -1,4 +1,4 @@
-SMART AI DASHBOARD — GOOGLE SHEETS SIGNUP/LOGIN SETUP
+SMART AI DASHBOARD; GOOGLE SHEETS SIGNUP/LOGIN SETUP
 
 IMPORTANT
 Google Forms is useful for collecting survey information, but it should not be
@@ -10,7 +10,7 @@ You may use the same spreadsheet already connected to your Google Form.
 The app creates a separate worksheet named "Users". Do not use the
 "Form Responses" worksheet for passwords.
 
-STEP 1 — PREPARE THE GOOGLE SHEET
+STEP 1; PREPARE THE GOOGLE SHEET
 1. Open the Google Sheet linked with your Google Form, or create a new Sheet.
 2. Copy the spreadsheet ID from its URL:
    https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit
@@ -18,7 +18,7 @@ STEP 1 — PREPARE THE GOOGLE SHEET
 4. Replace PASTE_YOUR_SPREADSHEET_ID_HERE with the copied ID.
 5. Keep worksheet_name as Users.
 
-STEP 2 — CREATE GOOGLE CLOUD CREDENTIALS
+STEP 2; CREATE GOOGLE CLOUD CREDENTIALS
 1. Open Google Cloud Console and create or select a project.
 2. Open APIs & Services > Library.
 3. Enable Google Sheets API.
@@ -31,13 +31,13 @@ STEP 2 — CREATE GOOGLE CLOUD CREDENTIALS
    service_account.json
 10. Put service_account.json in the same folder as app.py.
 
-STEP 3 — SHARE THE SHEET
+STEP 3; SHARE THE SHEET
 1. Open service_account.json in Notepad.
 2. Copy the value beside "client_email".
 3. Open your Google Sheet and press Share.
 4. Add that service-account email as Editor.
 
-STEP 4 — RUN THE APP
+STEP 4; RUN THE APP
 Keep these files in one folder:
 - app.py
 - run_app.bat

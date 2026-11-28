@@ -5,7 +5,7 @@ from your permanent account data.
 Deliberately in-memory (a plain dict guarded by a lock), NOT written to the
 Google Sheet:
   - Session data (rolling chat history, this-session's cached answers) is
-    high-frequency and short-lived — writing it to Sheets on every turn
+    high-frequency and short-lived; writing it to Sheets on every turn
     would add real latency (gspread round-trips + the retry/backoff logic
     in database.py) for something that doesn't need to survive a server
     restart.
@@ -16,7 +16,7 @@ Google Sheet:
 
 If you later need sessions to survive a server restart/redeploy (e.g. once
 this is deployed somewhere that restarts often), the natural upgrade is a
-small SQLite file or a Redis instance — the interface below (create/get/
+small SQLite file or a Redis instance; the interface below (create/get/
 touch/append_turn/cache_answer) would not need to change at the call site,
 only this file's internals.
 """
@@ -32,7 +32,7 @@ from typing import Optional
 SESSION_TTL_SECONDS = 4 * 60 * 60
 
 # Cap on how many chat turns we keep per session. This is a memory/prompt-
-# size guard, not a product decision — old turns just age out; nothing is
+# size guard, not a product decision; old turns just age out; nothing is
 # lost from the patient's permanent record, since that's in the Sheet.
 MAX_HISTORY_TURNS = 30
 
@@ -49,7 +49,7 @@ def create_session(patient_id: str) -> str:
             "created_at": time.time(),
             "last_active": time.time(),
             "history": [],           # [{"role": "user"|"assistant", "content": str}, ...]
-            "profile_answers": {},   # {field_id: answer} — this-session intake cache, see cache_answer()
+            "profile_answers": {},   # {field_id: answer}; this-session intake cache, see cache_answer()
         }
     return session_id
 
@@ -68,7 +68,7 @@ def _expire_if_stale(session_id: str) -> Optional[dict]:
 
 def get_session(session_id: str) -> Optional[dict]:
     """Returns a shallow copy of the session, or None if it doesn't exist /
-    has expired. Callers should treat this as read-only — use the mutator
+    has expired. Callers should treat this as read-only; use the mutator
     functions below (append_turn, cache_answer, touch) to actually change
     session state, not by mutating what this returns."""
     if not session_id:

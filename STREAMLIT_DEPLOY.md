@@ -14,9 +14,9 @@ Paste the contents of `.streamlit/secrets.example.toml` into
 
 - At least one AI provider key (`GROQ_API_KEY`, `GEMINI_API_KEY`,
   `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, or `OPENAI_API_KEY`).
-- `[service_account]` — the full Google service-account JSON (especially
+- `[service_account]`; the full Google service-account JSON (especially
   `client_email` and `private_key`).
-- `[google_config.google_sheet]` — spreadsheet ID and worksheet names
+- `[google_config.google_sheet]`; spreadsheet ID and worksheet names
   (defaults are already present in `google_config.json`).
 
 Never commit a real `service_account.json`. Use Streamlit Secrets instead.

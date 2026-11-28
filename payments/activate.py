@@ -1,4 +1,4 @@
-"""Activation bridge — the single place that turns a payment into access.
+"""Activation bridge; the single place that turns a payment into access.
 
 Used by the webhook server (after sig verification) and by the demo
 'Pay' button fallback. Writes to the same Payments Google Sheet as the app.

@@ -92,7 +92,7 @@ logger = logging.getLogger("cdss")
 
 def _safe_error(user_message: str, exc: Exception) -> HTTPException:
     """Logs the full exception server-side and returns an HTTPException whose
-    detail is a short, patient-safe message — never the raw provider/agent
+    detail is a short, patient-safe message; never the raw provider/agent
     error text (which can be long, technical, and expose internal config)."""
     logger.error("%s", exc, exc_info=True)
     if getattr(getattr(exc, "response", None), "status_code", None) == 429:
@@ -134,7 +134,7 @@ async def identify_patient(request: IdentifyRequest):
     decide whether to run the intake questionnaire before opening the chat.
 
     Also resumes the caller's session if session_id is still valid (not
-    expired), or starts a fresh one otherwise — the returned session_id is
+    expired), or starts a fresh one otherwise; the returned session_id is
     what the frontend should send back on every /agent/chat and /api/intake
     call so conversation history and this-visit answers aren't lost between
     messages, the same way a ChatGPT/Claude conversation id works."""
@@ -207,7 +207,7 @@ async def identify_doctor(request: IdentifyDoctorRequest):
 async def get_intake_questions(stage: Literal["profile", "visit"] = "profile", session_id: Optional[str] = None):
     """Filters out any question already answered earlier THIS session (even
     if the patient re-opens the intake modal, e.g. after a page refresh)
-    so the same question is never asked twice in one conversation — this is
+    so the same question is never asked twice in one conversation; this is
     what makes intake feel less repetitive, on top of intake_completed
     already skipping the one-time profile questions on later visits."""
     questions = PROFILE_QUESTIONS if stage == "profile" else VISIT_QUESTIONS
@@ -249,7 +249,7 @@ class ChatRequest(BaseModel):
     clarify_round: int = 0
     session_id: Optional[str] = None
     # Set only when this call is resolving a route="intent_clarify" menu tap
-    # ("symptom" / "appointment_management" / "other") — not a new message
+    # ("symptom" / "appointment_management" / "other"); not a new message
     # the patient typed. See run_patient_symptom_flow's forced_intent param.
     forced_intent: Optional[str] = None
 

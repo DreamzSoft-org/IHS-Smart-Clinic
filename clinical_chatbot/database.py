@@ -36,8 +36,8 @@ logger = logging.getLogger("cdss.database")
 
 # Exceptions worth retrying: transient network/connection issues (e.g. a
 # brief Wi-Fi reconnect or VPN blip aborting the TCP/SSL connection mid
-# request — WinError 10053 on Windows). NOT retried: auth errors, missing
-# sheet/tab, bad data — those are real problems, not transient ones.
+# request; WinError 10053 on Windows). NOT retried: auth errors, missing
+# sheet/tab, bad data; those are real problems, not transient ones.
 _RETRYABLE_EXCEPTIONS = (
     requests.exceptions.ConnectionError,
     requests.exceptions.Timeout,
@@ -52,7 +52,7 @@ def _call_with_retry(fn: Callable, *args, max_attempts: int = 3, base_delay: flo
     the last error if every attempt fails.
 
     Note: this is used for reads and for update_cell (safe to repeat), and
-    for append_row too — in the rare case a request actually succeeded on
+    for append_row too; in the rare case a request actually succeeded on
     Google's end but the response was lost before we saw it, a retry could
     append a duplicate row. That's an acceptable tradeoff here (a stray
     duplicate row is easy to spot/clean up; a hard-failed intake/appointment
@@ -106,7 +106,7 @@ SERVICE_ACCOUNT_FILE = str(_resolved_service_account)
 # SMART CDSS already owns a "Patients" tab (user_id, full_name, age, gender,
 # symptoms, disease, notes, updated_at) in this same spreadsheet. Rather than
 # keeping a second, separate "patients" tab, the chatbot's fields live as
-# extra trailing columns on that SAME tab/row per patient — one patient, one
+# extra trailing columns on that SAME tab/row per patient; one patient, one
 # row, no duplicate table. SMART_CDSS/app.py has a matching non-destructive
 # header-upgrade step, so this is safe to point at even on first run.
 PATIENTS_SHEET_TITLE = "Patients"
@@ -120,14 +120,14 @@ PATIENTS_SHEET_HEADERS = [
 ]
 
 # The rest of this codebase (agents.py, mcp_tools.py, index.html) refers to
-# "patient_id" and "name" — only these two columns are named differently on
+# "patient_id" and "name"; only these two columns are named differently on
 # SMART CDSS's sheet, so alias just these two both ways.
 _SHEET_TO_LOGICAL = {"user_id": "patient_id", "full_name": "name"}
 _LOGICAL_TO_SHEET = {v: k for k, v in _SHEET_TO_LOGICAL.items()}
 PATIENTS_LOGICAL_HEADERS = [_SHEET_TO_LOGICAL.get(h, h) for h in PATIENTS_SHEET_HEADERS]
 
 # Tab names + header rows for everything EXCEPT patients (see above). This IS
-# the schema — ensure_schema() creates any tab that's missing with these
+# the schema; ensure_schema() creates any tab that's missing with these
 # exact headers, so a brand-new blank spreadsheet works out of the box.
 SCHEMA: dict[str, list[str]] = {
     "doctors": [
@@ -264,7 +264,7 @@ def _ensure_standard_tab_schema(tab: str, expected_headers: list[str]):
 def _ensure_patients_schema(existing_titles: set):
     """Creates or non-destructively upgrades SMART CDSS's "Patients" tab so
     it has all the chatbot's columns too. Mirrors the same upgrade logic
-    SMART_CDSS/app.py itself uses — existing rows/values are never touched,
+    SMART_CDSS/app.py itself uses; existing rows/values are never touched,
     only missing trailing columns are appended."""
     if PATIENTS_SHEET_TITLE not in existing_titles:
         ws = _call_with_retry(
@@ -286,7 +286,7 @@ def _ensure_patients_schema(existing_titles: set):
             PATIENTS_SHEET_HEADERS[len(first_row):], start=len(first_row) + 1
         ):
             _call_with_retry(ws.update_cell, 1, column_number, header)
-    # else: headers diverge in an unexpected way — leave it alone rather than
+    # else: headers diverge in an unexpected way; leave it alone rather than
     # risk corrupting SMART CDSS's sheet; SMART_CDSS/app.py's own startup
     # check will surface a clear error if this happens.
 
@@ -715,7 +715,7 @@ def create_doctor(doctor_id: str, name: str, specialty: str = "",
                    working_hours_start: str = "", working_hours_end: str = "",
                    slot_minutes: int = 30) -> dict:
     """Registers a new doctor row. Used the first time a real doctor account
-    (created in SMART_CDSS's own signup form) opens the chatbot — mirrors
+    (created in SMART_CDSS's own signup form) opens the chatbot; mirrors
     create_patient()'s lazy-create-on-first-visit pattern above, so doctors
     no longer have to be pre-seeded via seed_sheets.py to be recognized."""
     row = {

@@ -1,4 +1,4 @@
-"""Providers — the strategy for creating checkouts and verifying callbacks.
+"""Providers; the strategy for creating checkouts and verifying callbacks.
 
 mock     : offline demo (works without any merchant account). Instant success.
 payfast  : PayFast (Pakistan). Requires merchant credentials + a public
@@ -69,7 +69,7 @@ class MockProvider(BaseProvider):
         }
 
     def complete_mock(self, reference: str) -> dict:
-        """Called by the demo 'pay' button — pretends the PSP called back."""
+        """Called by the demo 'pay' button; pretends the PSP called back."""
         return {
             "provider": self.name,
             "reference": reference,

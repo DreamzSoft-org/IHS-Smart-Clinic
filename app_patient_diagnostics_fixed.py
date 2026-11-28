@@ -1030,7 +1030,7 @@ st.markdown(
         }
 
     
-        /* FINAL LOGIN SELECTBOX FIX — compatible with current Streamlit/BaseWeb */
+        /* FINAL LOGIN SELECTBOX FIX; compatible with current Streamlit/BaseWeb */
         div[data-testid="stSelectbox"] {
             width: 100% !important;
         }
@@ -1242,7 +1242,7 @@ st.markdown(
             text-align: center;
         }
 
-        /* IHS Solutions Menu colors only — no other UI is changed */
+        /* IHS Solutions Menu colors only; no other UI is changed */
         div[data-testid="stVerticalBlock"]:has(.ihs-menu-marker) div[data-testid="stButton"] button {
             color: #172033 !important;
             border-color: rgba(71, 85, 105, 0.16) !important;
@@ -1565,7 +1565,7 @@ CLINICS = [
         "short_name": "IHS",
         "signed": True,
         "services": "General OPD, AI diagnostics, tele-consultation",
-        "description": "Flagship IHS clinic — in-clinic and online consultations.",
+        "description": "Flagship IHS clinic; in-clinic and online consultations.",
     },
     {
         "id": "smile",
@@ -2073,27 +2073,27 @@ PAYMENT_HEADERS = [
     "receipt_file",
 ]
 SERVICE_KEY_TO_LABEL = {
-    "registration": "Patient Registration (one-time) — Rs. 280",
-    "screening": "Screening & Medical Record — Rs. 560",
-    "full_diagnostics": "Full Initial Diagnostics — Rs. 840",
-    "specialty_diagnostics": "Specialty Diagnostics — Rs. 840",
-    "brain_stroke": "Brain Stroke Diagnosis — Rs. 840",
-    "heart_disease": "Heart Disease Diagnosis — Rs. 840",
-    "breast_cancer": "Breast Cancer Diagnosis — Rs. 840",
-    "clinical_chatbot": "Smart Clinic Symptom Checker — Rs. 560",
-    "appointment_booking": "Appointment Booking — Rs. 560",
-    "doctor_gp": "GP Consultation — Rs. 1,000",
-    "doctor_specialist": "Specialist Consultation — Rs. 2,250",
-    "clinic_slot_bundle": "100 Registration Slots — Rs. 14,000",
-    "clinic_records_bundle": "Screening & Records (100 patients) — Rs. 28,000",
-    "clinic_diagnostics": "Full Initial Diagnostics (clinic) — Rs. 560 / patient",
-    "clinic_specialty_diagnostics": "Specialty Diagnostics (clinic) — Rs. 560 / patient",
-    "clinic_appointment_booking": "Appointment Booking (clinic) — Rs. 280 / patient",
-    "clinic_doctor_gp": "GP Consultation (clinic) — Rs. 1,000 / patient",
-    "clinic_doctor_specialist": "Specialist Consultation (clinic) — Rs. 2,250 / patient",
-    "doctor_ai_diagnostics": "Full AI Diagnostics (doctor) — Rs. 560 / patient",
-    "doctor_specialty_diagnostics": "Specialty AI Diagnostics (doctor) — Rs. 560 / patient",
-    "doctor_appointment_booking": "Appointment Booking (doctor) — 30% of consult fee",
+    "registration": "Patient Registration (one-time); Rs. 280",
+    "screening": "Screening & Medical Record; Rs. 560",
+    "full_diagnostics": "Full Initial Diagnostics; Rs. 840",
+    "specialty_diagnostics": "Specialty Diagnostics; Rs. 840",
+    "brain_stroke": "Brain Stroke Diagnosis; Rs. 840",
+    "heart_disease": "Heart Disease Diagnosis; Rs. 840",
+    "breast_cancer": "Breast Cancer Diagnosis; Rs. 840",
+    "clinical_chatbot": "Smart Clinic Symptom Checker; Rs. 560",
+    "appointment_booking": "Appointment Booking; Rs. 560",
+    "doctor_gp": "GP Consultation; Rs. 1,000",
+    "doctor_specialist": "Specialist Consultation; Rs. 2,250",
+    "clinic_slot_bundle": "100 Registration Slots; Rs. 14,000",
+    "clinic_records_bundle": "Screening & Records (100 patients); Rs. 28,000",
+    "clinic_diagnostics": "Full Initial Diagnostics (clinic); Rs. 560 / patient",
+    "clinic_specialty_diagnostics": "Specialty Diagnostics (clinic); Rs. 560 / patient",
+    "clinic_appointment_booking": "Appointment Booking (clinic); Rs. 280 / patient",
+    "clinic_doctor_gp": "GP Consultation (clinic); Rs. 1,000 / patient",
+    "clinic_doctor_specialist": "Specialist Consultation (clinic); Rs. 2,250 / patient",
+    "doctor_ai_diagnostics": "Full AI Diagnostics (doctor); Rs. 560 / patient",
+    "doctor_specialty_diagnostics": "Specialty AI Diagnostics (doctor); Rs. 560 / patient",
+    "doctor_appointment_booking": "Appointment Booking (doctor); 30% of consult fee",
 }
 
 
@@ -2281,7 +2281,7 @@ def upsert_service_subscription(
 
 
 # ---------------------------------------------------------
-# Registration requests — patients submit details + receipt; the admin
+# Registration requests; patients submit details + receipt; the admin
 # creates the login account only after verifying the payment. This is the
 # clinic's real process, so no patient account exists before approval.
 # ---------------------------------------------------------
@@ -2756,7 +2756,7 @@ def service_access_allowed(
 
 
 # ---------------------------------------------------------
-# Demo (local) payment gateway — LOCAL SIMULATION ONLY.
+# Demo (local) payment gateway; LOCAL SIMULATION ONLY.
 # No real money moves and nothing leaves this machine; card fields
 # are never stored. The real gateway (PayFast / JazzCash) will reuse
 # this exact unlock path: create session → user pays → verify →
@@ -2886,7 +2886,7 @@ def render_payment_gate(service_key: str, identity: dict, subscription: dict | N
                 verified_by="pending (WhatsApp receipt)",
             )
             if ok:
-                st.success("Payment noted. Please upload the receipt below (or send it on WhatsApp) for confirmation — the clinic will verify and activate the service.")
+                st.success("Payment noted. Please upload the receipt below (or send it on WhatsApp) for confirmation; the clinic will verify and activate the service.")
                 st.rerun()
             else:
                 st.error("Could not record the payment (Google Sheets unreachable). Try again.")
@@ -2897,7 +2897,7 @@ def render_payment_gate(service_key: str, identity: dict, subscription: dict | N
 
     st.divider()
     st.markdown("##### Or upload your receipt here")
-    st.caption("Attach the bank-transfer receipt any time — the clinic verifies it from here.")
+    st.caption("Attach the bank-transfer receipt any time; the clinic verifies it from here.")
     render_receipt_uploader(service_key, label, price, pending_ref)
 
     form_key = f"demo_pay_open_{service_key}"
@@ -2947,7 +2947,7 @@ def render_payment_gate(service_key: str, identity: dict, subscription: dict | N
                         verified_by="Demo checkout (testing)",
                     )
                     if ok:
-                        st.success(f"Payment received — {label} is now **active** (reference DEMO-{pending_ref}).")
+                        st.success(f"Payment received; {label} is now **active** (reference DEMO-{pending_ref}).")
                         st.session_state[form_key] = False
                         st.rerun()
                     else:
@@ -3007,7 +3007,7 @@ def render_receipt_uploader(
     reference: str,
     known_patient_id: str = "",
 ) -> None:
-    """Attach a payment receipt at any time — popup, gate, or booking flow."""
+    """Attach a payment receipt at any time; popup, gate, or booking flow."""
     clean_reference = clean_text(reference)
     user_id = clean_text(known_patient_id) or _current_user_id()
     if not user_id:
@@ -3088,7 +3088,7 @@ def render_receipt_uploader(
                     use_container_width=True,
                 )
         st.caption(
-            "WhatsApp cannot auto-attach a file from a link — tap Download, then "
+            "WhatsApp cannot auto-attach a file from a link; tap Download, then "
             "attach the image/PDF in the chat that opens. The reference in the "
             "message matches your uploaded receipt."
         )
@@ -3912,11 +3912,11 @@ def login_page() -> None:
                     """
                     <div style="background:#ffffff; padding:6px 4px 4px 4px;">
                         <div style="font-weight:800; color:#92400e; text-transform:uppercase; font-size:0.72rem; letter-spacing:.08em;">Signup &amp; Registration</div>
-                        <div style="font-size:1.15rem; font-weight:800; color:#0f172a; margin:4px 0 6px 0;">Patient Registration &mdash; <span style="color:#b45309;">Rs. 280</span> <span style="font-size:0.75rem; font-weight:600; color:#64748b;">one time only</span></div>
+                        <div style="font-size:1.15rem; font-weight:800; color:#0f172a; margin:4px 0 6px 0;">Patient Registration; <span style="color:#b45309;">Rs. 280</span> <span style="font-size:0.75rem; font-weight:600; color:#64748b;">one time only</span></div>
                         <div style="font-size:0.78rem; color:#78350f; line-height:1.5; margin-bottom:6px;">
                             The clinic creates your account after you submit your details below and pay this fee.
                             Transfer Rs. 280 to the bank account shown after submission, then upload the receipt
-                            for confirmation (or send it on WhatsApp) with the reference shown &mdash; the clinic
+                            for confirmation (or send it on WhatsApp) with the reference shown; the clinic
                             verifies and creates your login.
                         </div>
                     </div>
@@ -4028,11 +4028,11 @@ PRICING_PLANS = {
         ("Full initial diagnostics", "Full AI diagnostic report", 840, "full_diagnostics"),
         ("Specialty diagnostics", "Heart, stroke, breast, etc.", 840, "specialty_diagnostics"),
         ("Appointment booking", "Book a doctor consultation", 560, "appointment_booking"),
-        ("Doctor consultation — GP", "Chat / Telephonic / Video / In-patient / Home visit", 1000, "doctor_gp"),
-        ("Doctor consultation — Specialist", "Chat / Telephonic / Video / In-patient / Home visit", 2250, "doctor_specialist"),
+        ("Doctor consultation; GP", "Chat / Telephonic / Video / In-patient / Home visit", 1000, "doctor_gp"),
+        ("Doctor consultation; Specialist", "Chat / Telephonic / Video / In-patient / Home visit", 2250, "doctor_specialist"),
     ],
     "clinic": [
-        ("100 registration slots", "Per 100 slots — pay once", 14000, "clinic_slot_bundle"),
+        ("100 registration slots", "Per 100 slots; pay once", 14000, "clinic_slot_bundle"),
         ("Screening & records (100 patients)", "Screening + records for 100 patients", 28000, "clinic_records_bundle"),
         ("Full initial diagnostics / patient", "Clinic pays IHS", 560, "clinic_diagnostics"),
         ("Specialty diagnostics / patient", "Clinic pays IHS", 560, "clinic_specialty_diagnostics"),
@@ -4123,7 +4123,7 @@ def render_plan_payment_details(item: tuple, tab: str, context: str) -> None:
     st.divider()
     st.markdown("##### Payment receipt")
     st.caption(
-        "Upload your bank-transfer receipt here any time — it is attached to "
+        "Upload your bank-transfer receipt here any time; it is attached to "
         "this payment record so the clinic can verify it."
     )
     render_receipt_uploader(service_key, label, price, ref)
@@ -4173,7 +4173,7 @@ def render_pricing_plans(context: str = "login") -> None:
         with column:
             rows = PRICING_PLANS[tab_name]
             trial_note = (
-                "Doctors and Smart Clinics join free on trial (1–6 months) and pay later."
+                "Doctors and Smart Clinics join free on trial (1-6 months) and pay later."
                 if tab_name == "doctor"
                 else ""
             )
@@ -4457,7 +4457,7 @@ def medical_history_tab(user_id: str) -> None:
                 "Medical Conditions",
                 value=history["conditions"],
                 height=140,
-                placeholder="One condition per line, e.g. Diabetes — Type 2 (Diagnosed 2018)",
+                placeholder="One condition per line, e.g. Diabetes; Type 2 (Diagnosed 2018)",
             )
             current_medications = st.text_area(
                 "Current Medications",
@@ -5057,11 +5057,11 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                         background:#fffbeb; margin-bottom:10px; max-width:520px;">
                 <div style="font-weight:800; color:#92400e; letter-spacing:.04em; font-size:0.85rem;
                             text-transform:uppercase;">Registration fee</div>
-                <div style="font-size:1.6rem; font-weight:800; color:#0f172a; margin:4px 0;">Rs. 280 <span style="font-size:0.9rem; font-weight:600; color:#64748b;">— one time only</span></div>
+                <div style="font-size:1.6rem; font-weight:800; color:#0f172a; margin:4px 0;">Rs. 280 <span style="font-size:0.9rem; font-weight:600; color:#64748b;">, one time only</span></div>
                 <div style="font-size:0.82rem; color:#78350f;">
                     Pay once to activate your patient account. Admin confirms payment
-                    and unlocks all services. Transfer to Askari A/C 07250200024687 —
-                    Smart E-Health (SMC-PVT) LTD — then upload the receipt for confirmation
+                    and unlocks all services. Transfer to Askari A/C 07250200024687;
+                    Smart E-Health (SMC-PVT) LTD; then upload the receipt for confirmation
                     (or send it on WhatsApp) with the reference shown after sign-up.
                 </div>
             </div>
@@ -5156,7 +5156,7 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
             st.warning("Enter a valid email address.")
         elif not re.fullmatch(r"[a-z0-9_.-]{3,30}", username_clean):
             st.warning(
-                "Username must be 3–30 characters and use only letters, numbers, _, . or -."
+                "Username must be 3-30 characters and use only letters, numbers, _, . or -."
             )
         elif clean_text(signup_user_type).casefold() == "doctor" and not normalize_pmdc(doctor_pmdc):
             st.warning("PMDC No. is required for a doctor account.")
@@ -5218,7 +5218,7 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                     )
                     if clean_text(signup_user_type).casefold() == "patient":
                         st.warning(
-                            "Patient registration fee: **Rs. 280** — payable by bank transfer. "
+                            "Patient registration fee: **Rs. 280**; payable by bank transfer. "
                             "The account stays locked until the admin verifies the payment."
                         )
                         st.link_button(
@@ -5263,7 +5263,7 @@ def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> Non
     username = clean_text(info.get("username"))
 
     st.success(
-        f"Request received. Your reference is **{request_id}**. Save it — "
+        f"Request received. Your reference is **{request_id}**. Save it; "
         "the clinic needs it to confirm your registration."
     )
     st.info(
@@ -5298,7 +5298,7 @@ def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> Non
         f"Address: {address or '-'}\n"
         f"Emergency contact: {emergency_name or '-'} {emergency_phone}\n"
         f"Preferred username: {username or '-'}\n"
-        "Rs. 280 registration fee — receipt of payment to follow. "
+        "Rs. 280 registration fee; receipt of payment to follow. "
         "Please verify and create the account."
     )
     st.link_button(
@@ -5376,7 +5376,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
     )
     st.caption(
         "Fields marked * are required. Your details are saved in the clinic's "
-        "registration request record — nothing is shared publicly."
+        "registration request record; nothing is shared publicly."
     )
 
     with st.form(f"{prefix}_details_form", border=False):
@@ -5441,7 +5441,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         username = st.text_input(
             "Preferred username",
             placeholder="e.g. ahmed_101",
-            help="3–30 characters. The clinic may adjust it if it is already taken.",
+            help="3-30 characters. The clinic may adjust it if it is already taken.",
             key=f"{prefix}_username",
         )
         st.caption(
@@ -5487,7 +5487,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         st.warning("Enter a valid email address.")
         return
     if username.strip() and not re.fullmatch(r"[a-z0-9_.-]{3,30}", username_clean):
-        st.warning("Username must be 3–30 characters (letters, numbers, _, . or -).")
+        st.warning("Username must be 3-30 characters (letters, numbers, _, . or -).")
         return
 
     today = datetime.now().date()
@@ -5556,7 +5556,7 @@ def _render_service_assignment_tab() -> None:
         st.stop()
 
     user_labels = {
-        f"{clean_text(user.get('user_id'))} — {clean_text(user.get('full_name')) or clean_text(user.get('username'))}": user
+        f"{clean_text(user.get('user_id'))}; {clean_text(user.get('full_name')) or clean_text(user.get('username'))}": user
         for user in users
     }
     selected_label = st.selectbox(
@@ -5637,7 +5637,7 @@ def _render_service_assignment_tab() -> None:
             "Payment Ref": record["payment_reference"],
             "Verified By": record["verified_by"],
             "Updated At": record["updated_at"],
-            "Receipt": "Uploaded" if clean_text(record.get("receipt_file")) else "—",
+            "Receipt": "Uploaded" if clean_text(record.get("receipt_file")) else "N/A",
         }
         for record in records
     ]
@@ -5663,8 +5663,8 @@ def _render_service_assignment_tab() -> None:
             str(record["service"]).lower(), record["service"]
         )
         with st.expander(
-            f"{record['patient_name']} ({record['patient_id']}) — "
-            f"{service_label} — {record['payment_reference']}"
+            f"{record['patient_name']} ({record['patient_id']}); "
+            f"{service_label}; {record['payment_reference']}"
         ):
             st.caption(
                 f"Status: **{record['status'].title()}** · Amount: "
@@ -5788,11 +5788,11 @@ def _render_commissions_tab() -> None:
     st.subheader("IHS Commission Tracker (20% of Doctor Consultation Fees)")
     st.caption(
         "Every booked consultation line collects an IHS commission. Your 20% share of "
-        "every consultation settles here — once the clinic pays you, mark them paid."
+        "every consultation settles here; once the clinic pays you, mark them paid."
     )
     commissions = list_commissions()
     if not commissions:
-        st.info("No commission records yet — they are created when a patient books a consultation.")
+        st.info("No commission records yet; they are created when a patient books a consultation.")
         return
 
     total_owed = sum(
@@ -5862,8 +5862,8 @@ def _render_commissions_tab() -> None:
         st.rerun()
     for row in remaining:
         commission_value = str(row.get("commission") or "").strip() or "0"
-        label = f"{row['booking_id']} — {row['service']} — PKR {commission_value} ({row['patient_id']})"
-        if st.button(f"Mark paid — {label}",
+        label = f"{row['booking_id']}; {row['service']}; PKR {commission_value} ({row['patient_id']})"
+        if st.button(f"Mark paid; {label}",
                      key=f"commission_paid_{row['row']}"):
             if mark_commission_status(row["row"], "paid"):
                 st.session_state["admin_action_notice"] = (
@@ -5875,11 +5875,11 @@ def _render_commissions_tab() -> None:
 
 
 def _render_patient_records_tab() -> None:
-    """Full signup details stored in the app — the admin's source of truth."""
+    """Full signup details stored in the app; the admin's source of truth."""
     st.subheader("Patient Records (registration details)")
     st.caption(
         "Everything patients submitted at signup is stored here. The WhatsApp "
-        "message is only a heads-up — this record is the source of truth."
+        "message is only a heads-up; this record is the source of truth."
     )
     try:
         users = get_all_users()
@@ -5938,7 +5938,7 @@ def _render_patient_records_tab() -> None:
                 "Address": clean_text(user.get("address")),
                 "Emergency contact": emergency,
                 "Registration": clean_text(status_by_id.get(user_id.casefold())).title()
-                or "—",
+                or "N/A",
             }
         )
 
@@ -5974,7 +5974,7 @@ def _approve_one_registration_request(
 
     if not receipt_value and not whatsapp_verified:
         raise ValueError(
-            "Verify the bank transfer first — upload a receipt or confirm the "
+            "Verify the bank transfer first; upload a receipt or confirm the "
             "WhatsApp payment above."
         )
 
@@ -6070,7 +6070,7 @@ def _render_registration_requests_tab() -> None:
     """Review submitted patient details + receipts, then create the login."""
     st.subheader("Registration Requests (create accounts after payment)")
     st.caption(
-        "Patients submit their details and receipt here — no login exists until "
+        "Patients submit their details and receipt here; no login exists until "
         "you verify the payment and approve the request. Each approval affects "
         "only the request whose button you click."
     )
@@ -6089,27 +6089,27 @@ def _render_registration_requests_tab() -> None:
         request_id = clean_text(row["request_id"])
         status = clean_text(row.get("status")).title() or "Pending"
         label = (
-            f"{clean_text(row.get('full_name')) or 'Unnamed'} — {request_id} — {status}"
+            f"{clean_text(row.get('full_name')) or 'Unnamed'}; {request_id}; {status}"
         )
         with st.expander(label, expanded=(status.casefold() == "pending")):
             detail_cols = st.columns(2)
             with detail_cols[0]:
                 st.markdown(
-                    f"**CNIC:** {clean_text(row.get('cnic')) or '—'}  \n"
-                    f"**Phone:** {clean_text(row.get('phone')) or '—'}  \n"
-                    f"**Email:** {clean_text(row.get('email')) or '—'}  \n"
-                    f"**DOB:** {clean_text(row.get('date_of_birth')) or '—'} "
-                    f"(Age {clean_text(row.get('age')) or '—'})  \n"
-                    f"**Gender:** {clean_text(row.get('gender')) or '—'}"
+                    f"**CNIC:** {clean_text(row.get('cnic')) or 'N/A'}  \n"
+                    f"**Phone:** {clean_text(row.get('phone')) or 'N/A'}  \n"
+                    f"**Email:** {clean_text(row.get('email')) or 'N/A'}  \n"
+                    f"**DOB:** {clean_text(row.get('date_of_birth')) or 'N/A'} "
+                    f"(Age {clean_text(row.get('age')) or 'N/A'})  \n"
+                    f"**Gender:** {clean_text(row.get('gender')) or 'N/A'}"
                 )
             with detail_cols[1]:
                 st.markdown(
-                    f"**Blood group:** {clean_text(row.get('blood_group')) or '—'}  \n"
-                    f"**Address:** {clean_text(row.get('address')) or '—'}  \n"
-                    f"**Emergency:** {clean_text(row.get('emergency_contact_name')) or '—'} "
-                    f"/ {clean_text(row.get('emergency_contact_phone')) or '—'}  \n"
-                    f"**Preferred username:** {clean_text(row.get('preferred_username')) or '—'}  \n"
-                    f"**Submitted:** {clean_text(row.get('created_at')) or '—'}"
+                    f"**Blood group:** {clean_text(row.get('blood_group')) or 'N/A'}  \n"
+                    f"**Address:** {clean_text(row.get('address')) or 'N/A'}  \n"
+                    f"**Emergency:** {clean_text(row.get('emergency_contact_name')) or 'N/A'} "
+                    f"/ {clean_text(row.get('emergency_contact_phone')) or 'N/A'}  \n"
+                    f"**Preferred username:** {clean_text(row.get('preferred_username')) or 'N/A'}  \n"
+                    f"**Submitted:** {clean_text(row.get('created_at')) or 'N/A'}"
                 )
 
             receipt_value = clean_text(row.get("receipt_file"))
@@ -6154,12 +6154,12 @@ def _render_registration_requests_tab() -> None:
 
             if status.casefold() == "approved":
                 st.success(
-                    f"Account created — Patient ID: **{clean_text(row.get('patient_id')) or '—'}**"
+                    f"Account created; Patient ID: **{clean_text(row.get('patient_id')) or 'N/A'}**"
                 )
                 continue
 
             if st.button(
-                f"✅ Approve & create account — {request_id}",
+                f"✅ Approve & create account; {request_id}",
                 key=f"approve_request_{request_id}",
                 use_container_width=True,
                 type="primary",
@@ -6378,7 +6378,7 @@ def doctor_portal_page() -> None:
     """Standalone doctors portal served at /doctors (?view=doctors locally)."""
     st.markdown(flip_logo_html(112), unsafe_allow_html=True)
     st.markdown(
-        "<h1 class='login-title'>IHS × Sehat Plus — Doctors Portal</h1>",
+        "<h1 class='login-title'>IHS × Sehat Plus; Doctors Portal</h1>",
         unsafe_allow_html=True,
     )
     user = st.session_state.get("current_user", {}) or {}
@@ -6547,7 +6547,7 @@ def _render_doctor_clinic_requests_tab() -> None:
             with cols[0]:
                 st.markdown(
                     f"**{row['doctor_name'] or row['doctor_id']}** · "
-                    f"PMDC {row['pmdc_no'] or '—'}<br>"
+                    f"PMDC {row['pmdc_no'] or 'N/A'}<br>"
                     f"Wants to join **{row['clinic_name']}**<br>"
                     f"<span style='font-size:0.78rem;color:#64748b;'>"
                     f"{row['request_id']} · {row['created_at']}</span>",
@@ -6712,7 +6712,7 @@ WEB_CLINIC_FEE = {"GP": 1000, "Specialist": 2250}
 
 
 def web_clinic_booking_page() -> None:
-    top_navigation("Web Clinic — Book a Doctor")
+    top_navigation("Web Clinic; Book a Doctor")
 
     identity = logged_in_patient_identity()
     user_id = identity["user_id"]
@@ -6817,7 +6817,7 @@ def web_clinic_booking_page() -> None:
           <div class="hero-brand">◉  IHS &nbsp;·&nbsp; Smart E-Health </div>
           <h1 class="hero-title">Book your doctor in under a minute</h1>
           <div class="hero-sub">
-            IHS Medical Web Clinic. Pick your clinic, doctor and consultation mode —
+            IHS Medical Web Clinic. Pick your clinic, doctor and consultation mode;
             GP Rs. 1,000 · Specialist Rs. 2,250. WhatsApp, telephonic, video, in-patient or home visit.
           </div>
           <div class="hero-chip">● 5 consultation modes · 15-minute slots · verified doctors</div>
@@ -6860,7 +6860,7 @@ def web_clinic_booking_page() -> None:
                 inbox_date = st.date_input("Preferred date", key="inbox_date")
                 hours = st.selectbox(
                     "Preferred window",
-                    ["Morning (9 AM – 1 PM)", "Afternoon (1 PM – 5 PM)", "Evening (5 PM – 9 PM)"],
+                    ["Morning (9 AM - 1 PM)", "Afternoon (1 PM - 5 PM)", "Evening (5 PM - 9 PM)"],
                     key="inbox_window",
                 )
             kind = st.selectbox(
@@ -6916,7 +6916,7 @@ def web_clinic_booking_page() -> None:
         st.markdown(
             """
             <div class="section-card" style="margin-top:12px;">
-              <div class="section-heading"><span class="bar"></span>PHC Smart Clinic — for in-patients</div>
+              <div class="section-heading"><span class="bar"></span>PHC Smart Clinic; for in-patients</div>
               <div style="color:#334155; font-size:0.92rem; line-height:1.5;">
                 For patients currently admitted in a Partner PHC. Provide your admission details and the
                 PHC nurse will arrange your visit. Diagnosis & consultation are activated per-PHC on their package.
@@ -6977,7 +6977,7 @@ def web_clinic_booking_page() -> None:
                     st.warning(f"Could not save the request right now: {error}")
         return
 
-    # --- IHS Smart Clinic (Web) — 5 consultation modes ------------------
+    # --- IHS Smart Clinic (Web); 5 consultation modes ------------------
     st.markdown(
         """
         <div class="section-card" style="margin-top:12px;">
@@ -7012,7 +7012,7 @@ def web_clinic_booking_page() -> None:
             <div class="fee-card">
               <div class="label">Consultation fee</div>
               <div class="amount">Rs. {fee:,}</div>
-              <div class="ihs">Payment via bank transfer — you’ll get a WhatsApp link with bank details and your reference after you tap Confirm.</div>
+              <div class="ihs">Payment via bank transfer; you’ll get a WhatsApp link with bank details and your reference after you tap Confirm.</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -7379,7 +7379,7 @@ def dashboard_page() -> None:
         tool_card(
             "🤝",
             "Book a Doctor Appointment",
-            "Web Clinic — WhatsApp Chat, Telephonic, Video, In-Patient, or Home Visit. GP Rs. 1,000 · Specialist Rs. 2,250.",
+            "Web Clinic; WhatsApp Chat, Telephonic, Video, In-Patient, or Home Visit. GP Rs. 1,000 · Specialist Rs. 2,250.",
             ready=True,
         )
         if service_card_unlocked("appointment_booking"):
@@ -7866,9 +7866,9 @@ def general_diagnostics_page() -> None:
         diagnostic_agent = load_general_diagnostic_agent()
         if diagnostic_agent.llm_available:
             provider_name = (diagnostic_agent.model_type or "online AI").title()
-            st.success(f"Smart e-Health agent ready — {provider_name} mode.")
+            st.success(f"Smart e-Health agent ready; {provider_name} mode.")
         else:
-            st.info("Smart e-Health agent ready — local analysis mode. Add an API key for the full AI report.")
+            st.info("Smart e-Health agent ready; local analysis mode. Add an API key for the full AI report.")
     except Exception as error:
         st.error("The Smart e-Health diagnostic agent could not be loaded.")
         st.code(str(error))
@@ -8258,7 +8258,7 @@ def heart_disease_diagnosis_page() -> None:
                 [("Upsloping", 0), ("Flat", 1), ("Downsloping", 2)],
                 format_func=lambda x: x[0],
             )
-            ca = st.selectbox("Major vessels colored (0–4)", [0, 1, 2, 3, 4])
+            ca = st.selectbox("Major vessels colored (0-4)", [0, 1, 2, 3, 4])
             thal = st.selectbox(
                 "Thalassemia result",
                 [("Unknown/normal code 0", 0), ("Normal", 1),
@@ -9029,7 +9029,7 @@ def startup_intro_page():
 def require_registration_payment() -> bool:
     """True when the signed-in patient has a pending Rs.280 registration row.
 
-    Legacy accounts (no Payments row) are not blocked — new accounts created
+    Legacy accounts (no Payments row) are not blocked; new accounts created
     after this rule automatically get a 'pending' row at signup and stay locked
     until the admin verifies the bank transfer / WhatsApp receipt.
     """

@@ -12,7 +12,7 @@
 
     /* Palette matched to SMART CDSS's main app.py (light blue/indigo/slate
        theme) instead of the chatbot's previous standalone teal/coral theme.
-       Variable NAMES are kept as-is so nothing downstream needs touching —
+       Variable NAMES are kept as-is so nothing downstream needs touching;
        only the color VALUES changed. */
     :root {
       --bg: #f4f7fb;
@@ -278,7 +278,7 @@
           <p id="sbHistory" class="text-sm"></p>
         </div>
         <div class="mt-auto rounded-lg p-3 tag-amber text-xs leading-relaxed">
-          <i class="fa-solid fa-triangle-exclamation mr-1"></i> Research prototype — always confirm with a licensed
+          <i class="fa-solid fa-triangle-exclamation mr-1"></i> Research prototype; always confirm with a licensed
           clinician before acting on this output.
         </div>
       </aside>
@@ -313,7 +313,7 @@
   <div id="intakeModal" class="hidden fixed inset-0 bg-black/30 flex items-center justify-center p-4 z-50">
     <div class="card rounded-2xl p-6 w-full max-w-md shadow-lg">
       <h2 id="intakeTitle" class="font-bold display mb-1">Quick profile check</h2>
-      <p id="intakeSubtitle" class="text-sm mb-4" style="color:var(--ink-soft);">Just a few questions before we start —
+      <p id="intakeSubtitle" class="text-sm mb-4" style="color:var(--ink-soft);">Just a few questions before we start;
         this helps the assistant give safer advice.</p>
       <div id="intakeQuestionWrap"></div>
       <div class="flex gap-1 mt-4">
@@ -327,7 +327,7 @@
     const UI_BUILD = 'fast-start-v9';
 
     // Agent calls can go through a fallback chain of several LLM providers
-    // server-side, each with its own timeout, so this needs real headroom —
+    // server-side, each with its own timeout, so this needs real headroom;
     // but it must still resolve eventually rather than leaving the "..."
     // typing indicator on screen forever if every provider is stuck/down.
     const AGENT_FETCH_TIMEOUT_MS = 120000;
@@ -346,7 +346,7 @@
     let IS_DOCTOR = false;
     let SELECTED_PATIENT = null;
     let SELECTED_APPOINTMENT = null;
-    let SESSION_ID = null; // server-side conversation session id (sessions.py) — sent on every /agent/chat and /api/intake call
+    let SESSION_ID = null; // server-side conversation session id (sessions.py); sent on every /agent/chat and /api/intake call
     let intakeIndex = 0;
     let intakeQuestions = [];
     let intakeAnswers = {};
@@ -354,7 +354,7 @@
     let lastRoute = null;
     // Guards against duplicate concurrent sends (e.g. mashing Enter, or a slow
     // network causing the person to hit send again before the first reply
-    // lands) — without this, two in-flight /agent/chat calls can each produce
+    // lands); without this, two in-flight /agent/chat calls can each produce
     // their own assistant reply, which shows up as repeated messages.
     let sending = false;
 
@@ -469,7 +469,7 @@
       // If the host system (e.g. SMART CDSS) passes ?name=... alongside
       // ?patient_id=..., use it so a brand-new patient record is created
       // with their real name instead of blank. Only matters the first time
-      // this patient_id is seen — identify() ignores `name` for existing
+      // this patient_id is seen; identify() ignores `name` for existing
       // patients.
       const nameFromUrl = new URLSearchParams(window.location.search).get('name') || '';
 
@@ -480,7 +480,7 @@
       }
 
       const patientId = personId;
-      // Always start a fresh session — never pass a stored session_id so the
+      // Always start a fresh session; never pass a stored session_id so the
       // server creates a new one, clearing any previous conversation history.
       try {
         const res = await fetchWithTimeout(`${API_BASE}/api/identify`, {
@@ -499,7 +499,7 @@
         document.getElementById('hdrPatientName').textContent = PATIENT.patient_id;
         renderSnapshot();
 
-        // Always start intake or visit flow fresh — no chat history is restored.
+        // Always start intake or visit flow fresh; no chat history is restored.
         if (data.needs_intake) startIntake('profile');
         else startIntake('visit');
       } catch (err) {
@@ -513,7 +513,7 @@
 
     // --- DOCTOR MODE ---------------------------------------------------
     // Doctors get their own identify call (a doctor is never mixed into
-    // the patients sheet — see /api/identify-doctor) and land on "My
+    // the patients sheet; see /api/identify-doctor) and land on "My
     // Schedule" instead of the patient chat. The generic symptom-checker
     // chat isn't meaningful for a doctor's own account, so that tab stays
     // disabled for now rather than reusing the doctor's id as if it were
@@ -610,7 +610,7 @@
           ? `${appts.length} appointment(s) · ${newCount} NEW`
           : `${appts.length} appointment(s)`;
         // Patient names and details aren't stored on the appointment row itself,
-        // only patient_id — fetch the patient list and each patient's record so
+        // only patient_id; fetch the patient list and each patient's record so
         // the doctor can see age/gender/reason on every appointment card.
         let nameById = {};
         let patientById = {};
@@ -758,7 +758,7 @@
       intakeStage = stage;
       document.getElementById('intakeTitle').textContent = stage === 'profile' ? 'Quick profile check' : "Today's visit";
       document.getElementById('intakeSubtitle').textContent = stage === 'profile'
-        ? 'Just a few questions before we start — this helps the assistant give safer advice.'
+        ? 'Just a few questions before we start; this helps the assistant give safer advice.'
         : "A couple of quick questions about what brings you in today.";
       const qs = SESSION_ID ? `stage=${stage}&session_id=${encodeURIComponent(SESSION_ID)}` : `stage=${stage}`;
       const res = await fetch(`${API_BASE}/api/intake-questions?${qs}`);
@@ -829,7 +829,7 @@
         || !intakeQuestions.slice(intakeIndex + 1).some(qq => !isGatedOut(qq));
       if (isLastQuestion) {
         // finishIntake() makes real network calls (save answers, then
-        // re-fetch the patient) before the modal closes — show that it's
+        // re-fetch the patient) before the modal closes; show that it's
         // working instead of leaving the button looking unresponsive.
         const btn = document.querySelector('#intakeQuestionWrap button');
         if (btn) {
@@ -857,18 +857,18 @@
       } catch (err) {
         const btn = document.querySelector('#intakeQuestionWrap button');
         if (btn) { btn.disabled = false; btn.textContent = 'Next'; }
-        addBotMessage("I couldn't save that just now — please try Next again.", 'Error');
+        addBotMessage("I couldn't save that just now; please try Next again.", 'Error');
         return;
       }
 
       if (intakeStage === 'profile') {
-        // Profile is one-time and now done — immediately follow with today's
+        // Profile is one-time and now done; immediately follow with today's
         // visit questions before opening the chat.
         startIntake('visit');
         return;
       }
 
-      // The patient just told us why they're here (visit_reason) — don't
+      // The patient just told us why they're here (visit_reason); don't
       // throw that away and ask them to repeat it.
       const reason = (intakeAnswers.visit_reason || '').trim();
       const category = intakeAnswers.visit_category || '';
@@ -877,7 +877,7 @@
 
       // If the patient described anything real (a symptom, or their own words
       // for why they're here), that always goes through the symptom checker
-      // first — needs_medical_note/needs_prescription_renewal are already
+      // first; needs_medical_note/needs_prescription_renewal are already
       // folded into its prompt server-side, so it has both signals at once
       // instead of us guessing here and silently dropping one of them. Only
       // when there's NO free-text reason at all do we skip straight to
@@ -892,7 +892,7 @@
           const what = needsNote && needsRenewal
             ? 'a prescription renewal and a medical note'
             : (needsNote ? 'a medical note' : 'a prescription renewal');
-          addBotMessage(`Also noted — you mentioned you need ${what}. I'll include that when we schedule your appointment.`);
+          addBotMessage(`Also noted; you mentioned you need ${what}. I'll include that when we schedule your appointment.`);
         }
         showTyping();
         try {
@@ -913,11 +913,11 @@
         const what = needsNote && needsRenewal
           ? 'a prescription renewal and a medical note'
           : (needsNote ? 'a medical note' : 'a prescription renewal');
-        addBotMessage(`Got it — you need ${what}. Please use Web Clinic Booking on your dashboard to see a doctor.`);
+        addBotMessage(`Got it; you need ${what}. Please use Web Clinic Booking on your dashboard to see a doctor.`);
         addDatePickerMessage('General Physician');
         return;
       }
-      addBotMessage(`Thanks — noted (${reason || category || 'your visit'}). How can I help — tell me what's going on, or upload a lab report.`);
+      addBotMessage(`Thanks; noted (${reason || category || 'your visit'}). How can I help; tell me what's going on, or upload a lab report.`);
       saveSession();
     }
 
@@ -989,9 +989,9 @@
     const SEVERITY_LABEL = { mild: 'Mild', urgent: 'Urgent', emergency: 'Emergency' };
 
     // Renders the symptom-checker's own assessment (no differential/disease
-    // names by design — severity + plain-language summary + self-care +
+    // names by design; severity + plain-language summary + self-care +
     // warning signs). General guidance always renders regardless of whether a
-    // clarifying question is also pending — the question (if any) is rendered
+    // clarifying question is also pending; the question (if any) is rendered
     // separately, after this and after any OTC guidance, never in place of it.
     function buildAssessmentSection(out) {
       const sev = (out.severity || '').toLowerCase();
@@ -1029,19 +1029,19 @@
       }
 
       if (med.escalate) {
-        const label = suggestions.length ? 'One suggestion was withheld — clinical review recommended' : 'No OTC suggestions — this warrants clinical review rather than self-care alone';
+        const label = suggestions.length ? 'One suggestion was withheld; clinical review recommended' : 'No OTC suggestions; this warrants clinical review rather than self-care alone';
         html += `<div class="tag-coral rounded-lg p-2 text-sm">${label}${med.escalation_reason ? ': ' + e(med.escalation_reason) : '.'}</div>`;
       } else if (suggestions.length) {
         html += '<div><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">Over-the-counter options (if appropriate)</p><ul class="space-y-1">';
         for (const s of suggestions) {
-          html += `<li class="text-sm"><span class="font-medium">${e(s.option)}</span>${s.note ? ` — <span style="color:var(--ink-soft);">${e(s.note)}</span>` : ''}</li>`;
+          html += `<li class="text-sm"><span class="font-medium">${e(s.option)}</span>${s.note ? `; <span style="color:var(--ink-soft);">${e(s.note)}</span>` : ''}</li>`;
         }
         html += '</ul></div>';
       } else if (med.otc_appropriate === false) {
-        html += `<p class="text-sm" style="color:var(--ink-soft);">OTC medication isn't recommended for this — self-care steps above are the main approach for now.</p>`;
+        html += `<p class="text-sm" style="color:var(--ink-soft);">OTC medication isn't recommended for this; self-care steps above are the main approach for now.</p>`;
       } else if (!selfCare.length) {
-        // Neither self-care nor OTC — show a neutral fallback so the card isn't empty
-        html += `<p class="text-sm" style="color:var(--ink-soft);">No specific OTC suggestions for this complaint — follow the general self-care advice in the assessment above.</p>`;
+        // Neither self-care nor OTC; show a neutral fallback so the card isn't empty
+        html += `<p class="text-sm" style="color:var(--ink-soft);">No specific OTC suggestions for this complaint; follow the general self-care advice in the assessment above.</p>`;
       }
 
       const warnings = med.interaction_warnings || [];
@@ -1086,7 +1086,7 @@
         }
         html += `<p class="text-xs" style="color:var(--ink-soft);">Saved to your patient record.</p>`;
         if (mode) {
-          html += `<p><i class="fa-solid ${modeIcons[mode] || 'fa-comments'} w-4 inline-block" style="color:var(--ink-soft);"></i> ${e(modeLabels[mode] || mode)}${d.contact_phone ? ` — ${e(d.contact_phone)}` : ''}</p>`;
+          html += `<p><i class="fa-solid ${modeIcons[mode] || 'fa-comments'} w-4 inline-block" style="color:var(--ink-soft);"></i> ${e(modeLabels[mode] || mode)}${d.contact_phone ? `; ${e(d.contact_phone)}` : ''}</p>`;
         }
         html += `<p style="color:var(--ink-soft);"><i class="fa-solid fa-hashtag w-4 inline-block"></i> ${e(d.appointment_id || '')}</p>
     </div>`;
@@ -1106,7 +1106,7 @@
           html += '<div class="flex flex-col gap-1.5">';
           for (const s of slots) {
             const label = new Date(s.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-            html += `<button onclick="pickSuggestedSlot('${e(s.date)}', '${e((appt.specialist || '')).replace(/'/g, "\\'")}', '${e((s.doctor_id || '')).replace(/'/g, "\\'")}', this)" class="btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg text-left">${e(label)} — Dr. ${e(s.doctor_name || '')}</button>`;
+            html += `<button onclick="pickSuggestedSlot('${e(s.date)}', '${e((appt.specialist || '')).replace(/'/g, "\\'")}', '${e((s.doctor_id || '')).replace(/'/g, "\\'")}', this)" class="btn-ghost text-xs font-medium px-3 py-1.5 rounded-lg text-left">${e(label)}; Dr. ${e(s.doctor_name || '')}</button>`;
           }
           html += '</div>';
         }
@@ -1116,18 +1116,18 @@
         const appts = appt.appointments || [];
         if (!appts.length) return `<p class="text-sm" style="color:var(--ink-soft);">No appointments found.</p>`;
         let html = '<ul class="space-y-1 text-sm">';
-        for (const a of appts) html += `<li>• ${e(a.date)} — ${e(a.specialist)} <span class="tag-teal rounded px-1.5 py-0.5 text-xs">${e(a.status)}</span></li>`;
+        for (const a of appts) html += `<li>• ${e(a.date)}; ${e(a.specialist)} <span class="tag-teal rounded px-1.5 py-0.5 text-xs">${e(a.status)}</span></li>`;
         return html + '</ul>';
       }
       if (status === 'not_found') {
         return `<div class="tag-coral rounded-lg p-2 text-sm">Appointment not found. Please check the ID and try again.</div>`;
       }
-      // Fallback for any unexpected shape — show a message if we have one,
+      // Fallback for any unexpected shape; show a message if we have one,
       // or a generic 'done' if the status is something we just don't know yet.
       if (appt.message || appt.display_text || status) {
         return `<p class="text-sm">${e(appt.message || appt.display_text || status || 'Done.')}</p>`;
       }
-      // Only hit if the response has no status, no message, and no authorized:false —
+      // Only hit if the response has no status, no message, and no authorized:false;
       // this was the old "Something went wrong" false positive.
       return `<div class="tag-coral rounded-lg p-2 text-sm">Something went wrong processing that appointment. Please try again.</div>`;
     }
@@ -1153,7 +1153,7 @@
     }
 
     // Appointment booking/management happens ONLY on the IHS dashboard's
-    // Web Clinic Booking page. The chatbot never shows an appointment form —
+    // Web Clinic Booking page. The chatbot never shows an appointment form;
     // it just points patients to the place where payment is confirmed.
     function showBookingRedirect() {
       unlockInput();
@@ -1176,7 +1176,7 @@
     // (the "Change date/specialist" and "Change consultation mode" links each
     // append a fresh copy rather than replacing the old one), so every lookup
     // below is scoped to THIS card via btnEl.closest('.space-y-2') instead of
-    // document.getElementById/global selectors — global IDs/names collide with
+    // document.getElementById/global selectors; global IDs/names collide with
     // the earlier (now-disabled) copies still sitting in the DOM, which is why
     // "Change date/specialist" and "Change consultation mode" used to silently
     // read stale values from the old card instead of the new one.
@@ -1199,7 +1199,7 @@
       if (!input.value) { showError('Please pick a date and time.'); input.focus(); return; }
       const chosen = new Date(input.value);
       if (isNaN(chosen.getTime())) { showError('That date/time isn\'t valid.'); input.focus(); return; }
-      if (chosen.getTime() < Date.now()) { showError('That time has already passed — please pick a date/time in the future.'); input.focus(); return; }
+      if (chosen.getTime() < Date.now()) { showError('That time has already passed; please pick a date/time in the future.'); input.focus(); return; }
 
       errorEl.classList.add('hidden');
       btnEl.closest('.space-y-2').querySelectorAll('input,button').forEach(el => el.disabled = true);
@@ -1222,7 +1222,7 @@
       saveSession();
     }
 
-    // Video/phone consults need a number to actually reach the patient on —
+    // Video/phone consults need a number to actually reach the patient on;
     // in-clinic doesn't, so that one skips straight to booking.
     function selectConsultationMode(mode, btnEl) {
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
@@ -1236,7 +1236,7 @@
 
     // Bumped for every card, and baked into the radio `name` attribute, so two
     // phone-number cards open at once (old + new, after "Change consultation
-    // mode") never share a radio group — a shared name would let checking a
+    // mode") never share a radio group; a shared name would let checking a
     // radio in the new card silently uncheck the one in the old, and vice versa.
     let _phoneCardSeq = 0;
 
@@ -1374,7 +1374,7 @@
           );
           return;
         }
-        addBotMessage('Okay — I updated your existing appointment with the new symptom.');
+        addBotMessage('Okay; I updated your existing appointment with the new symptom.');
         addCardMessage(buildAppointmentCard(data.output || {}), 'Appointment');
       } catch (err) {
         hideTyping();
@@ -1435,11 +1435,11 @@
         hideTyping();
         failed = true;
         if (err.name === 'AbortError') {
-          addBotMessage("Booking is taking much longer than expected — the assistant may be under heavy load. Please try again.", 'Appointment');
+          addBotMessage("Booking is taking much longer than expected; the assistant may be under heavy load. Please try again.", 'Appointment');
         } else {
           addBotMessage('Something went wrong booking that appointment. Please try again.', 'Appointment');
         }
-        // Re-enable this same step's controls so the patient can just retry —
+        // Re-enable this same step's controls so the patient can just retry;
         // a transient failure here should not throw away the date/specialist/
         // mode/phone already chosen and force the whole booking to restart.
         stepControls.forEach(el => el.disabled = false);
@@ -1449,7 +1449,7 @@
 
       if (out && out.status === 'no_availability') {
         // Self-care/OTC guidance was already given earlier in the conversation,
-        // before the appointment was ever offered — don't re-show it here.
+        // before the appointment was ever offered; don't re-show it here.
         // Just let the patient pick a real open slot or their own date/time.
         addBotMessage('Please use Web Clinic Booking on your dashboard to choose a doctor and time.');
         addDatePickerMessage(specialist);
@@ -1494,7 +1494,7 @@
       } catch (err) {
         hideTyping();
         if (err.name === 'AbortError') {
-          addBotMessage("That's taking much longer than expected — please try again in a moment.", 'Error');
+          addBotMessage("That's taking much longer than expected; please try again in a moment.", 'Error');
         } else {
           addBotMessage("I couldn't reach the server. Please try again.", 'Error');
         }
@@ -1517,7 +1517,7 @@
     function rescheduleAppointment(appointmentId, specialist, btnEl) {
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
       window._reschedulingAppointmentId = appointmentId;
-      // Use the date picker — the booking call will be an update, not a create.
+      // Use the date picker; the booking call will be an update, not a create.
       lockInput();
       addRescheduleDatePicker(appointmentId, specialist);
     }
@@ -1543,7 +1543,7 @@
       if (!input.value) { showError('Please pick a date and time.'); input.focus(); return; }
       const chosen = new Date(input.value);
       if (isNaN(chosen.getTime())) { showError("That date/time isn't valid."); input.focus(); return; }
-      if (chosen.getTime() < Date.now()) { showError('That time has already passed — please pick a future date/time.'); input.focus(); return; }
+      if (chosen.getTime() < Date.now()) { showError('That time has already passed; please pick a future date/time.'); input.focus(); return; }
 
       errorEl.classList.add('hidden');
       card.querySelectorAll('input,button').forEach(el => el.disabled = true);
@@ -1593,7 +1593,7 @@
     async function confirmModeChange(appointmentId, newMode, btnEl) {
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
 
-      // For video/phone we need a contact phone number — collect it first.
+      // For video/phone we need a contact phone number; collect it first.
       if (newMode === 'phone' || newMode === 'video') {
         addChangeModePhoneCard(appointmentId, newMode);
         return;
@@ -1716,14 +1716,14 @@
     async function respondMedicationOffer(accepted, complaint, specialist, btnEl) {
       btnEl.closest('.space-y-2').querySelectorAll('button').forEach(el => el.disabled = true);
       if (!accepted) {
-        // Skip medication — go straight to appointment offer.
+        // Skip medication; go straight to appointment offer.
         const medCard = `<p class="text-sm mt-2">Continue with self-care for now. If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.</p>`;
         addCardMessage(medCard, 'Self-Care & Medication');
         lastRoute = null;
         saveSession();
         return;
       }
-      // User wants medication — call the medication-then-appointment endpoint.
+      // User wants medication; call the medication-then-appointment endpoint.
       showTyping();
       try {
         const res = await fetchWithTimeout(`${API_BASE}/agent/medication-then-appointment`, {
@@ -1760,7 +1760,7 @@
     const _BOOK_INTENT_PATTERN = /\b(book|schedule|make|set up|arrange)\s+(an?\s+)?(appointment|visit|consult|booking)\b/i;
 
     async function sendChat() {
-      if (sending) return; // a request is already in flight — ignore duplicate submits
+      if (sending) return; // a request is already in flight; ignore duplicate submits
       const input = document.getElementById('chatInput');
       const text = input.value.trim();
       if (!text || input.disabled) return;
@@ -1794,7 +1794,7 @@
           hideTyping();
           // Fold this answer into the running context BEFORE handling the
           // response, so if the agent asks yet another clarifying question,
-          // nothing said so far — including this latest answer — gets lost.
+          // nothing said so far; including this latest answer; gets lost.
           // `text` (the raw latest reply) is also passed through separately,
           // since a topic-switch response needs to reset the accumulated
           // context to just this new message rather than the old + new blend.
@@ -1812,11 +1812,11 @@
       } catch (err) {
         hideTyping();
         if (err.name === 'AbortError') {
-          addBotMessage("That's taking much longer than expected — the assistant may be under heavy load. Please try again in a moment.", 'Error');
+          addBotMessage("That's taking much longer than expected; the assistant may be under heavy load. Please try again in a moment.", 'Error');
         } else {
           addBotMessage("I couldn't reach the server. Please try again.", 'Error');
         }
-        // Deliberately do NOT touch lastRoute here — a transient network
+        // Deliberately do NOT touch lastRoute here; a transient network
         // failure should not throw away a clarifying question or appointment
         // flow already in progress; the person can just answer again.
         saveSession();
@@ -1883,9 +1883,9 @@
       }
 
       if (topicSwitched) {
-        addBotMessage("That sounds like a different concern than what we were just discussing — let's take a look at this instead.");
+        addBotMessage("That sounds like a different concern than what we were just discussing; let's take a look at this instead.");
       } else if (additiveSymptom) {
-        addBotMessage("Got it — I've added that to your symptoms and updated the assessment.");
+        addBotMessage("Got it; I've added that to your symptoms and updated the assessment.");
       }
 
       if (route === 'clarify') {
@@ -1900,7 +1900,7 @@
         return;
       }
 
-      // Terminal resolution — show full assessment.
+      // Terminal resolution; show full assessment.
       addCardMessage(buildAssessmentSection(out), 'Assessment');
 
       if (route === 'ask_medication') {
@@ -1941,7 +1941,7 @@
       formData.append('patient_id', PATIENT.patient_id);
       formData.append('file', file);
       // Send the current session_id so the report lands in the SAME
-      // conversation history the chat uses — otherwise a later "what does
+      // conversation history the chat uses; otherwise a later "what does
       // my report suggest?" question can't see it (server creates/returns
       // one either way if we don't have one yet).
       if (SESSION_ID) formData.append('session_id', SESSION_ID);
@@ -1957,7 +1957,7 @@
       } catch (err) {
         hideTyping();
         if (err.name === 'AbortError') {
-          addBotMessage("That's taking much longer than expected — please try again in a moment.", 'Lab Report');
+          addBotMessage("That's taking much longer than expected; please try again in a moment.", 'Lab Report');
         } else {
           addBotMessage("Couldn't read that file. Please try again.", 'Lab Report');
         }

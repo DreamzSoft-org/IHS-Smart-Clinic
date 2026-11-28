@@ -1,4 +1,4 @@
-"""IHS payment module — provider-agnostic payment core.
+"""IHS payment module; provider-agnostic payment core.
 
 Env config (see payments/README.txt):
   PAYMENT_PROVIDER   mock (default) | payfast

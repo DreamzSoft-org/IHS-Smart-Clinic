@@ -20,7 +20,7 @@ Design principles
 
 • Accepts the SafetyAgent's result as additional context. If SafetyAgent
   flags a critical / red / emergency / urgent condition, MedicationAgent
-  does not produce routine OTC recommendations — it defers to emergency
+  does not produce routine OTC recommendations; it defers to emergency
   care and flags the case for physician review.
 
 • Never fabricates a numeric medication dose. Dosage is only provided
@@ -48,7 +48,7 @@ from langchain_core.output_parsers import StrOutputParser
 
 
 # ---------------------------------------------------------------------------
-# Section headings the LLM must produce — parsed back into a dict afterward.
+# Section headings the LLM must produce; parsed back into a dict afterward.
 # ---------------------------------------------------------------------------
 MEDICATION_SECTION_HEADINGS = [
     "OTC Medication Options",
@@ -84,7 +84,7 @@ class MedicationAgent:
 
     Parameters accepted by recommend()
     ───────────────────────────────────
-    structured_diagnosis  dict  — parsed DiagnosticAgent sections:
+    structured_diagnosis  dict; parsed DiagnosticAgent sections:
                                   {
                                     "Potential Diagnoses Ordered by Likelihood": str,
                                     "Critical Findings Requiring Immediate Attention": str,
@@ -94,14 +94,14 @@ class MedicationAgent:
                                   }
     patient_age           int
     patient_gender        str
-    known_allergies       str  — from Medical History tab
-    current_medications   str  — from Medical History tab
-    vitals_summary        str  — formatted vitals string
-    medical_history       str  — chronic conditions, surgeries, etc.
-    symptoms              str  — combined symptom string
+    known_allergies       str; from Medical History tab
+    current_medications   str; from Medical History tab
+    vitals_summary        str; formatted vitals string
+    medical_history       str; chronic conditions, surgeries, etc.
+    symptoms              str; combined symptom string
     chief_complaint       str
-    rag_evidence           str  — pre-retrieved StatPearls text (may be empty)
-    safety_result          dict | None — SafetyAgent output. If it indicates a
+    rag_evidence           str; pre-retrieved StatPearls text (may be empty)
+    safety_result          dict | None; SafetyAgent output. If it indicates a
                                   critical / red / emergency / urgent condition,
                                   MedicationAgent will not produce routine OTC
                                   recommendations and will instead flag the
@@ -111,30 +111,30 @@ class MedicationAgent:
     Returns
     ───────
     dict with keys:
-        status                          str   — "ok" | "emergency" | "unavailable"
-        otc_medications                 str   — recommended OTC options with purpose (text)
-        medications                     list  — structured per-medication entries, each with
+        status                          str; "ok" | "emergency" | "unavailable"
+        otc_medications                 str; recommended OTC options with purpose (text)
+        medications                     list; structured per-medication entries, each with
                                                  name, purpose, dosage_information, route,
                                                  frequency, duration, important_precautions
                                                  (populated only where the LLM/evidence support it)
-        self_care_recommendations       str   — supportive/self-care guidance (normal/moderate)
-        critical_safety_finding         str   — summary of the critical SafetyAgent finding(s)
-        immediate_safety_recommendations str  — condition-specific urgent safety actions (critical)
-        why_otc_withheld                str   — explanation of why routine OTC is not advised
-        dosage_duration                 str   — dosing and duration guidance (text)
-        dosage_information              str   — alias of dosage_duration
-        contraindications               str   — allergy / condition-specific warnings
-        drug_interactions               str   — interactions with current medications
-        patient_specific_warnings       str   — warnings specific to this patient's profile
-        monitoring_requirements         str   — what to monitor while using OTC treatment
-        when_to_escalate                str   — escalation triggers (text)
-        when_to_seek_prescription_care  str   — alias of when_to_escalate
-        pharmacist_disclaimer           str   — mandatory safety disclaimer
-        physician_review_required       bool  — True whenever human clinician review is warranted
-        emergency_escalation_required   bool  — True if SafetyAgent flagged a critical/urgent case
-        reasoning_summary                str  — brief explanation of how the recommendation
+        self_care_recommendations       str; supportive/self-care guidance (normal/moderate)
+        critical_safety_finding         str; summary of the critical SafetyAgent finding(s)
+        immediate_safety_recommendations str; condition-specific urgent safety actions (critical)
+        why_otc_withheld                str; explanation of why routine OTC is not advised
+        dosage_duration                 str; dosing and duration guidance (text)
+        dosage_information              str; alias of dosage_duration
+        contraindications               str; allergy / condition-specific warnings
+        drug_interactions               str; interactions with current medications
+        patient_specific_warnings       str; warnings specific to this patient's profile
+        monitoring_requirements         str; what to monitor while using OTC treatment
+        when_to_escalate                str; escalation triggers (text)
+        when_to_seek_prescription_care  str; alias of when_to_escalate
+        pharmacist_disclaimer           str; mandatory safety disclaimer
+        physician_review_required       bool; True whenever human clinician review is warranted
+        emergency_escalation_required   bool; True if SafetyAgent flagged a critical/urgent case
+        reasoning_summary                str; brief explanation of how the recommendation
                                                  (or deferral) was reached
-        rag_evidence_used               str   — the RAG text fed to the LLM (for transparency)
+        rag_evidence_used               str; the RAG text fed to the LLM (for transparency)
         error                           str | None
     """
 
@@ -149,7 +149,7 @@ class MedicationAgent:
 
     # ------------------------------------------------------------------
     def _init_llm(self):
-        """OpenAI first, Groq as fallback — identical pattern to DiagnosticAgent."""
+        """OpenAI first, Groq as fallback; identical pattern to DiagnosticAgent."""
         if self.api_key and self.api_key.startswith("sk-") and len(self.api_key) > 20:
             try:
                 self.llm = ChatOpenAI(
@@ -373,7 +373,7 @@ empty string for any field you cannot support. If no medications can be safely r
             ),
             (
                 "human",
-                """DIAGNOSTIC AGENT OUTPUT (confirmed clinical findings — do not alter)
+                """DIAGNOSTIC AGENT OUTPUT (confirmed clinical findings; do not alter)
 ─────────────────────────────────────────────────────────────────────
 Potential Diagnoses:
 {diagnoses_text}
@@ -387,7 +387,7 @@ Evidence-Based Treatment Recommendations (from DiagnosticAgent):
 Clinical Impression:
 {impression}
 
-SAFETYAGENT RESULT (authoritative severity — do not contradict)
+SAFETYAGENT RESULT (authoritative severity; do not contradict)
 ─────────────────────────────────────────────────────────────────────
 Safety severity: {safety_severity}
 {safety_summary}
@@ -403,7 +403,7 @@ Medical History: {medical_history}
 Chief Complaint: {chief_complaint}
 Reported Symptoms: {symptoms}
 
-RETRIEVED MEDICAL EVIDENCE (StatPearls — use to ground recommendations and any dosage statements)
+RETRIEVED MEDICAL EVIDENCE (StatPearls; use to ground recommendations and any dosage statements)
 ─────────────────────────────────────────────────────────────────────
 {rag_evidence}
 
@@ -496,7 +496,7 @@ Now produce the ten-section medication advisory following the heading structure 
             result["otc_medications"] = text.strip()
 
         # Parse the structured per-medication JSON, if present. Never fabricate
-        # this list — an empty/unparseable block simply yields no structured
+        # this list; an empty/unparseable block simply yields no structured
         # medications; the free-text sections above remain the source of truth.
         medications: List[Dict[str, Any]] = []
         raw_json = result.pop("structured_medications_raw", "")
@@ -521,7 +521,7 @@ Now produce the ten-section medication advisory following the heading structure 
                             "important_precautions": entry.get("important_precautions", "") or "",
                         })
             except (json.JSONDecodeError, TypeError):
-                # Malformed JSON from the LLM — fall back to no structured list
+                # Malformed JSON from the LLM; fall back to no structured list
                 # rather than guessing at medication details.
                 medications = []
 
@@ -847,7 +847,7 @@ SafetyAgent critical finding(s):
 Full SafetyAgent result:
 {safety_summary}
 
-DIAGNOSTIC AGENT OUTPUT (confirmed clinical findings — do not alter)
+DIAGNOSTIC AGENT OUTPUT (confirmed clinical findings; do not alter)
 ─────────────────────────────────────────────────────────────────────
 Potential Diagnoses:
 {diagnoses_text}
@@ -869,7 +869,7 @@ Medical History: {medical_history}
 Chief Complaint: {chief_complaint}
 Reported Symptoms: {symptoms}
 
-RETRIEVED MEDICAL EVIDENCE (StatPearls — optional context only)
+RETRIEVED MEDICAL EVIDENCE (StatPearls; optional context only)
 ─────────────────────────────────────────────────────────────────────
 {rag_evidence}
 
@@ -986,7 +986,7 @@ Now produce the seven-section critical-case safety advisory following the headin
     @staticmethod
     def _emergency_response(reason: str) -> dict:
         """
-        Legacy static emergency response — kept for compatibility.
+        Legacy static emergency response; kept for compatibility.
         Prefer _generate_emergency_recommendations(), which uses SafetyAgent findings.
         """
         fallback = MedicationAgent._emergency_fallback_response(

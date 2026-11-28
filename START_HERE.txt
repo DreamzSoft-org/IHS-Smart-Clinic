@@ -1,4 +1,4 @@
-SMART CDSS — LIGHTER DIAGNOSTICS UI
+SMART CDSS; LIGHTER DIAGNOSTICS UI
 
 Applied changes:
 - Medical background made lighter while remaining visible.

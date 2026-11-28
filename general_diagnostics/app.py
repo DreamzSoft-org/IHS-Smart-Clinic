@@ -268,8 +268,8 @@ COMMON_SYMPTOMS = [
 
 # When this module is executed as its own Streamlit entry point (the desktop
 # .bat / a direct `streamlit run app.py`) it configures the page itself. When
-# it is imported by the Smart Clinic portal — so the same sidebar dashboard can
-# be rendered inside the hosted single-app deployment — the host app has
+# it is imported by the Smart Clinic portal; so the same sidebar dashboard can
+# be rendered inside the hosted single-app deployment; the host app has
 # already called st.set_page_config, and Streamlit raises if a script calls it a
 # second time. In that embedded case we skip it and inherit the host's page
 # configuration instead.
@@ -600,7 +600,7 @@ def sync_clinical_widget_state():
             st.session_state[canonical_key] = st.session_state[widget_key]
 
 
-# Run on every Streamlit rerun at module level — BEFORE any tab is rendered.
+# Run on every Streamlit rerun at module level; BEFORE any tab is rendered.
 # At the start of each run all widget session_state keys from the previous run
 # are still present, so this captures values from unrendered tabs before
 # Streamlit cleans them up at the end of the run.  This is the fail-safe that
@@ -2234,7 +2234,7 @@ def build_medication_report_section(medication_result):
 
     Follows the same pattern as build_readmission_report_section() /
     build_classification_report_section() / build_heart_disease_report_section():
-    it only formats the already-structured MedicationAgent result — it never
+    it only formats the already-structured MedicationAgent result; it never
     invents or alters medication content.
     """
     med = medication_result or {}
@@ -2256,7 +2256,7 @@ def build_medication_report_section(medication_result):
     status = med.get("status", "ok")
 
     if _medication_is_critical(med):
-        lines.append("Status: Emergency escalation required — routine OTC recommendations withheld.")
+        lines.append("Status: Emergency escalation required; routine OTC recommendations withheld.")
         if med.get("critical_safety_finding", "").strip():
             lines.append(f"Critical Safety Finding: {med['critical_safety_finding'].strip()}")
         if med.get("immediate_safety_recommendations", "").strip():
@@ -2279,7 +2279,7 @@ def build_medication_report_section(medication_result):
     else:
         if status == "emergency" or med.get("emergency_escalation_required"):
             lines.append(
-                "Status: Emergency escalation required — routine OTC recommendations withheld."
+                "Status: Emergency escalation required; routine OTC recommendations withheld."
             )
 
         structured_meds = med.get("medications") or []
@@ -3946,7 +3946,7 @@ def main():
                     st.error(
                         "⚠️ This scan is flagged as suspicious for malignancy by "
                         "the AI model. This is a decision-support tool, not a "
-                        "diagnosis — urgent specialist review and biopsy "
+                        "diagnosis; urgent specialist review and biopsy "
                         "correlation are recommended."
                     )
 
@@ -4344,7 +4344,7 @@ def main():
                     # Always read directly from the live widget keys (*_input)
                     # which are guaranteed to hold the user's current values
                     # in the same render cycle as the Analyze button click.
-                    # Do NOT fall back to canonical keys first — they may be
+                    # Do NOT fall back to canonical keys first; they may be
                     # stale from a previous run if the user changed a field
                     # without triggering an on_change callback.
                     prev_adm  = st.session_state.get("previous_admissions_input",   st.session_state.get("previous_admissions",   0))
@@ -4377,7 +4377,7 @@ def main():
                     st.error(f"Unable to calculate readmission risk: {error}")
 
                 # Only accept a genuine AI response dict.  Do NOT substitute
-                # hard-coded risk numbers — if the agent is unavailable,
+                # hard-coded risk numbers; if the agent is unavailable,
                 # surface that clearly rather than showing fake data.
                 if not isinstance(readmission_data, dict):
                     readmission_data = {
@@ -4385,7 +4385,7 @@ def main():
                         "probability": 0,
                         "risk_level": "Unknown",
                         "reason": "AI Readmission Agent is currently unavailable. Please check your API key configuration.",
-                        "summary": "Could not generate assessment — the AI agent is not reachable at this time.",
+                        "summary": "Could not generate assessment; the AI agent is not reachable at this time.",
                         "recommendations": [
                             "Please try again later or check your API key configuration.",
                         ],
@@ -4521,7 +4521,7 @@ def main():
                     )
 
                     # --------------------------------------------------
-                    # Medication Agent — runs after DiagnosticAgent so it
+                    # Medication Agent; runs after DiagnosticAgent so it
                     # can consume the structured parsed diagnosis sections.
                     # RAG evidence is retrieved here using the confirmed
                     # diagnoses as the query, then passed into recommend().
