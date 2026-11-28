@@ -2403,15 +2403,28 @@ def create_registration_request(details: dict[str, str]) -> str:
     return request_id
 
 
-def update_registration_request(request_id: str, **fields) -> bool:
-    """Update selected fields of an existing registration request."""
+def update_registration_request(
+    request_id: str, row_number: int | None = None, **fields
+) -> bool:
+    """Update selected fields of one registration request.
+
+    ``row_number`` pins the write to the exact sheet row the admin clicked.
+    Without it, a duplicate/reference collision could resolve to the wrong
+    request and make an approval appear to affect unrelated rows.
+    """
     try:
         worksheet = get_registration_requests_worksheet()
         target = None
-        for row in list_registration_requests():
-            if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
-                target = row
-                break
+        if row_number is not None:
+            for row in list_registration_requests():
+                if int(row["row"]) == int(row_number):
+                    target = row
+                    break
+        if target is None:
+            for row in list_registration_requests():
+                if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
+                    target = row
+                    break
         if target is None:
             return False
         values = [
@@ -2564,30 +2577,43 @@ def create_doctor_clinic_request(
     return request_id
 
 
-def update_doctor_clinic_request(request_id: str, **fields) -> bool:
+def update_doctor_clinic_request(
+    request_id: str, row_number: int | None = None, **fields
+) -> bool:
+    """Update one doctor clinic request, pinned to the clicked sheet row."""
     try:
         worksheet = get_clinic_worksheet(
             DOCTOR_CLINIC_REQUESTS_SHEET, DOCTOR_CLINIC_REQUEST_HEADERS
         )
-        for row in list_doctor_clinic_requests():
-            if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
-                values = [
-                    clean_text(row.get(header))
-                    for header in DOCTOR_CLINIC_REQUEST_HEADERS
-                ]
-                for key, value in fields.items():
-                    if key in DOCTOR_CLINIC_REQUEST_HEADERS:
-                        values[DOCTOR_CLINIC_REQUEST_HEADERS.index(key)] = clean_text(value)
-                row_number = int(row["row"])
-                last_column = _column_letter(len(DOCTOR_CLINIC_REQUEST_HEADERS))
-                worksheet.update(
-                    [values],
-                    f"A{row_number}:{last_column}{row_number}",
-                    value_input_option="RAW",
-                )
-                st.cache_resource.clear()
-                return True
-        return False
+        target = None
+        if row_number is not None:
+            for row in list_doctor_clinic_requests():
+                if int(row["row"]) == int(row_number):
+                    target = row
+                    break
+        if target is None:
+            for row in list_doctor_clinic_requests():
+                if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
+                    target = row
+                    break
+        if target is None:
+            return False
+        values = [
+            clean_text(target.get(header))
+            for header in DOCTOR_CLINIC_REQUEST_HEADERS
+        ]
+        for key, value in fields.items():
+            if key in DOCTOR_CLINIC_REQUEST_HEADERS:
+                values[DOCTOR_CLINIC_REQUEST_HEADERS.index(key)] = clean_text(value)
+        target_row = int(target["row"])
+        last_column = _column_letter(len(DOCTOR_CLINIC_REQUEST_HEADERS))
+        worksheet.update(
+            [values],
+            f"A{target_row}:{last_column}{target_row}",
+            value_input_option="RAW",
+        )
+        st.cache_resource.clear()
+        return True
     except Exception:
         return False
 
@@ -5693,6 +5719,9 @@ def _render_clinic_requests_tab() -> None:
             phone_digits = "92" + phone_digits
 
         reference = str(row.get("appointment_id", "")).strip()
+        if not reference:
+            st.warning("Skipping a clinic request without a reference — it cannot be updated safely.")
+            continue
         patient_id = str(row.get("patient_id", "")).strip()
         specialty = str(row.get("specialist", "")).strip()
         reason = str(row.get("reason", "")).strip()
@@ -5736,8 +5765,18 @@ def _render_clinic_requests_tab() -> None:
                              use_container_width=True):
                     try:
                         cb_db = _load_chatbot_db()
-                        cb_db.update_appointment(reference, {"status": "fulfilled"})
-                        st.success(f"Marked {reference} as fulfilled.")
+                        updated = cb_db.update_appointment(
+                            reference, {"status": "fulfilled"}
+                        )
+                        if updated:
+                            st.session_state["admin_action_notice"] = (
+                                f"Marked only request **{reference}** as fulfilled."
+                            )
+                        else:
+                            st.session_state["admin_action_notice"] = (
+                                f"Request {reference} could not be updated. "
+                                "It may have been removed already."
+                            )
                         st.rerun()
                     except Exception as error:
                         st.error(f"Could not update: {error}")
@@ -5804,10 +5843,11 @@ def _render_commissions_tab() -> None:
         st.success("All commissions are marked paid ✅")
         return
     st.caption(
-        "Tapping any row's “Mark” button marks THAT row and every other outstanding "
-        "commission as paid (one settlement covers the whole list)."
+        "Use a row's “Mark paid” button to settle only that booking. The separate "
+        "bulk button below is the only action that marks every outstanding commission."
     )
-    if st.button("✅ Mark ALL outstanding commissions as paid",
+    if st.button("✅ Bulk: mark ALL outstanding commissions as paid",
+                 key="commission_paid_all",
                  use_container_width=True, type="primary"):
         failed = []
         for row in remaining:
@@ -5816,22 +5856,22 @@ def _render_commissions_tab() -> None:
         if failed:
             st.error("Some rows could not be updated: " + ", ".join(failed))
         else:
-            st.success("All outstanding commissions marked as paid.")
+            st.session_state["admin_action_notice"] = (
+                f"Bulk action: marked all {len(remaining)} outstanding commissions as paid."
+            )
         st.rerun()
     for row in remaining:
         commission_value = str(row.get("commission") or "").strip() or "0"
         label = f"{row['booking_id']} — {row['service']} — PKR {commission_value} ({row['patient_id']})"
-        if st.button(f"Mark paid — {label}  (marks all others paid too)",
+        if st.button(f"Mark paid — {label}",
                      key=f"commission_paid_{row['row']}"):
-            failed = []
-            for r2 in remaining:
-                if not mark_commission_status(r2["row"], "paid"):
-                    failed.append(r2["booking_id"])
-            if failed:
-                st.error("Some rows could not be updated: " + ", ".join(failed))
+            if mark_commission_status(row["row"], "paid"):
+                st.session_state["admin_action_notice"] = (
+                    f"Marked only booking **{row['booking_id']}** as paid."
+                )
+                st.rerun()
             else:
-                st.success("All outstanding commissions marked as paid.")
-            st.rerun()
+                st.error(f"Booking {row['booking_id']} could not be updated.")
 
 
 def _render_patient_records_tab() -> None:
@@ -5913,14 +5953,128 @@ def _render_patient_records_tab() -> None:
     )
 
 
+def _approve_one_registration_request(
+    row: dict[str, object],
+    receipt_value: str,
+    whatsapp_verified: bool,
+    whatsapp_ref: str,
+) -> dict[str, str]:
+    """Create the account for exactly one registration request.
+
+    The sheet row number captured from the clicked card is used for every
+    write, so approving one request can never silently update another row.
+    """
+    import secrets
+    import urllib.parse
+
+    request_id = clean_text(row.get("request_id"))
+    row_number = int(row.get("row") or 0)
+    if not request_id or not row_number:
+        raise ValueError("This request could not be identified. Please refresh and try again.")
+
+    if not receipt_value and not whatsapp_verified:
+        raise ValueError(
+            "Verify the bank transfer first — upload a receipt or confirm the "
+            "WhatsApp payment above."
+        )
+
+    if not receipt_value:
+        note = (
+            "Payment verified on WhatsApp by admin. "
+            f"Reference: {whatsapp_ref or 'confirmed by admin'}"
+        )
+        previous_notes = clean_text(row.get("notes"))
+        if previous_notes and previous_notes not in note:
+            note = f"{previous_notes}; {note}"
+        if not update_registration_request(
+            request_id, row_number=row_number, notes=note
+        ):
+            raise RuntimeError("The verification note could not be saved.")
+
+    requested_username = clean_text(row.get("preferred_username"))
+    username = requested_username or f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
+    temp_password = secrets.token_urlsafe(6)
+
+    user = create_user(
+        clean_text(row.get("full_name")) or "Patient",
+        clean_text(row.get("email")),
+        username,
+        temp_password,
+        "Patient",
+        clean_text(row.get("gender")) or "Prefer not to say",
+    )
+    user_id = clean_text(user.get("user_id"))
+    if not user_id:
+        raise RuntimeError("The patient account could not be created.")
+
+    update_user_profile(
+        user_id,
+        {
+            "full_name": clean_text(row.get("full_name")),
+            "email": clean_text(row.get("email")),
+            "age": clean_text(row.get("age")),
+            "gender": clean_text(row.get("gender")),
+            "date_of_birth": clean_text(row.get("date_of_birth")),
+            "contact_info": clean_text(row.get("phone")),
+            "cnic_id": clean_text(row.get("cnic")),
+            "address": clean_text(row.get("address")),
+            "blood_group": clean_text(row.get("blood_group")),
+            "emergency_contact_name": clean_text(row.get("emergency_contact_name")),
+            "emergency_contact_phone": clean_text(row.get("emergency_contact_phone")),
+        },
+    )
+    upsert_service_subscription(
+        patient_id=user_id,
+        patient_name=clean_text(row.get("full_name")),
+        service="registration",
+        status="active",
+        amount="280",
+        payment_reference=request_id,
+        verified_by=clean_text(
+            st.session_state.get("current_user", {}).get("full_name")
+        )
+        or "admin",
+        receipt_file=receipt_value,
+    )
+    if not update_registration_request(
+        request_id,
+        row_number=row_number,
+        status="approved",
+        patient_id=user_id,
+    ):
+        raise RuntimeError(
+            "The account was created but the request status could not be saved. "
+            f"Refresh and check request {request_id} before approving it again."
+        )
+
+    full_name = clean_text(row.get("full_name"))
+    patient_number = "".join(ch for ch in clean_text(row.get("phone")) if ch.isdigit())
+    credentials_message = (
+        f"Assalamualaikum {full_name}, your IHS patient account is ready.\n"
+        f"Patient ID: {user_id}\n"
+        f"Username: {username}\n"
+        f"Temporary password: {temp_password}\n"
+        "Please log in and change your password. JazakAllah."
+    )
+    return {
+        "message": (
+            f"Approved **{request_id}** only. Account created — Patient ID: "
+            f"**{user_id}** · Username: **{username}** · "
+            f"Temporary password: **{temp_password}**"
+        ),
+        "wa_url": f"https://wa.me/{patient_number}?text={urllib.parse.quote(credentials_message)}",
+    }
+
+
 def _render_registration_requests_tab() -> None:
     """Review submitted patient details + receipts, then create the login."""
     st.subheader("Registration Requests (create accounts after payment)")
     st.caption(
         "Patients submit their details and receipt here — no login exists until "
-        "you verify the payment and approve the request. The new account, ID and "
-        "temporary password are then sent to the patient on WhatsApp."
+        "you verify the payment and approve the request. Each approval affects "
+        "only the request whose button you click."
     )
+
     requests = list_registration_requests()
     if not requests:
         st.info("No registration requests have been submitted yet.")
@@ -6005,110 +6159,27 @@ def _render_registration_requests_tab() -> None:
                 continue
 
             if st.button(
-                "✅ Approve & create account",
+                f"✅ Approve & create account — {request_id}",
                 key=f"approve_request_{request_id}",
                 use_container_width=True,
                 type="primary",
             ):
-                import secrets
-
-                if not receipt_value and not whatsapp_verified:
-                    st.warning(
-                        "Verify the bank transfer first — upload a receipt or "
-                        "confirm the WhatsApp payment above."
-                    )
-                    st.stop()
-                if not receipt_value and whatsapp_verified:
-                    update_registration_request(
-                        request_id,
-                        notes=(
-                            "Payment verified on WhatsApp by admin. "
-                            f"Reference: {whatsapp_ref or 'confirmed by admin'}"
-                        ),
-                    )
-                requested_username = clean_text(row.get("preferred_username"))
-                username = requested_username or (
-                    f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
-                )
-                temp_password = secrets.token_urlsafe(6)
                 try:
-                    user = create_user(
-                        clean_text(row.get("full_name")) or "Patient",
-                        clean_text(row.get("email")),
-                        username,
-                        temp_password,
-                        "Patient",
-                        clean_text(row.get("gender")) or "Prefer not to say",
-                    )
-                    user_id = clean_text(user.get("user_id"))
-                    update_user_profile(
-                        user_id,
-                        {
-                            "full_name": clean_text(row.get("full_name")),
-                            "email": clean_text(row.get("email")),
-                            "age": clean_text(row.get("age")),
-                            "gender": clean_text(row.get("gender")),
-                            "date_of_birth": clean_text(row.get("date_of_birth")),
-                            "contact_info": clean_text(row.get("phone")),
-                            "cnic_id": clean_text(row.get("cnic")),
-                            "address": clean_text(row.get("address")),
-                            "blood_group": clean_text(row.get("blood_group")),
-                            "emergency_contact_name": clean_text(
-                                row.get("emergency_contact_name")
-                            ),
-                            "emergency_contact_phone": clean_text(
-                                row.get("emergency_contact_phone")
-                            ),
-                        },
-                    )
-                    upsert_service_subscription(
-                        patient_id=user_id,
-                        patient_name=clean_text(row.get("full_name")),
-                        service="registration",
-                        status="active",
-                        amount="280",
-                        payment_reference=request_id,
-                        verified_by=clean_text(
-                            st.session_state.get("current_user", {}).get("full_name")
-                        )
-                        or "admin",
-                        receipt_file=receipt_value,
-                    )
-                    update_registration_request(
-                        request_id, status="approved", patient_id=user_id
+                    approval = _approve_one_registration_request(
+                        row,
+                        receipt_value,
+                        whatsapp_verified,
+                        whatsapp_ref,
                     )
                 except ValueError as error:
                     st.warning(str(error))
-                    st.stop()
                 except Exception as error:
-                    st.error("The account could not be created right now.")
+                    st.error(f"Request {request_id} could not be approved.")
                     with st.expander("Technical error"):
                         st.code(str(error))
-                    st.stop()
-
-                st.success(
-                    f"Account created. Patient ID: **{user_id}** · Username: "
-                    f"**{username}** · Temporary password: **{temp_password}**"
-                )
-                patient_number = "".join(
-                    ch for ch in clean_text(row.get("phone")) if ch.isdigit()
-                )
-                credentials_message = (
-                    f"Assalamualaikum {clean_text(row.get('full_name'))}, your IHS "
-                    "patient account is ready.\n"
-                    f"Patient ID: {user_id}\n"
-                    f"Username: {username}\n"
-                    f"Temporary password: {temp_password}\n"
-                    "Please log in and change your password. JazakAllah."
-                )
-                import urllib.parse
-
-                st.link_button(
-                    "📲 Send ID & password to patient on WhatsApp",
-                    f"https://wa.me/{patient_number}?text="
-                    + urllib.parse.quote(credentials_message),
-                    use_container_width=True,
-                )
+                else:
+                    st.session_state["admin_action_notice"] = approval
+                    st.rerun()
 
 
 # ---------------------------------------------------------
@@ -6421,7 +6492,7 @@ def _render_doctor_accounts_tab() -> None:
                         "clinic_id": clinic_id_from_label(doctor_clinic),
                     },
                 )
-                st.success(
+                st.session_state["admin_action_notice"] = (
                     f"Doctor account created. User ID: **{created['user_id']}** · "
                     f"PMDC / password: **{normalized_pmdc}**"
                 )
@@ -6493,35 +6564,60 @@ def _render_doctor_clinic_requests_tab() -> None:
                             use_container_width=True,
                         ):
                             user = find_user_by_id(row["doctor_id"])
-                            existing = [
-                                part.strip()
-                                for part in clean_text(
-                                    (user or {}).get("clinic_id", "")
-                                ).split(",")
-                                if part.strip()
-                            ]
-                            clinic_id = clean_text(row["clinic_id"])
-                            if clinic_id.casefold() not in [
-                                item.casefold() for item in existing
-                            ]:
-                                existing.append(clinic_id)
-                            update_user_fields(
-                                row["doctor_id"],
-                                {"clinic_id": ",".join(existing)},
-                            )
-                            update_doctor_clinic_request(
-                                row["request_id"], status="approved"
-                            )
-                            st.success("Clinic linked and request approved.")
-                            st.rerun()
+                            if not user:
+                                st.error(
+                                    f"Doctor account {row['doctor_id']} was not found. "
+                                    "No clinic was linked."
+                                )
+                            else:
+                                existing = [
+                                    part.strip()
+                                    for part in clean_text(
+                                        user.get("clinic_id", "")
+                                    ).split(",")
+                                    if part.strip()
+                                ]
+                                clinic_id = clean_text(row["clinic_id"])
+                                if clinic_id.casefold() not in [
+                                    item.casefold() for item in existing
+                                ]:
+                                    existing.append(clinic_id)
+                                linked = update_user_fields(
+                                    row["doctor_id"],
+                                    {"clinic_id": ",".join(existing)},
+                                )
+                                approved = update_doctor_clinic_request(
+                                    row["request_id"],
+                                    row_number=int(row["row"]),
+                                    status="approved",
+                                )
+                                if linked and approved:
+                                    st.session_state["admin_action_notice"] = (
+                                        f"Approved only request **{row['request_id']}** and linked "
+                                        f"{row['doctor_name'] or row['doctor_id']} to "
+                                        f"**{row['clinic_name']}**."
+                                    )
+                                else:
+                                    st.session_state["admin_action_notice"] = (
+                                        f"Request {row['request_id']} was only partially "
+                                        "updated. Check the doctor account and retry."
+                                    )
+                                st.rerun()
                     with reject_col:
                         if st.button(
                             "✕ Reject",
                             key=f"dcr_reject_{row['request_id']}",
                             use_container_width=True,
                         ):
-                            update_doctor_clinic_request(
-                                row["request_id"], status="rejected"
+                            rejected = update_doctor_clinic_request(
+                                row["request_id"],
+                                row_number=int(row["row"]),
+                                status="rejected",
+                            )
+                            st.session_state["admin_action_notice"] = (
+                                f"Rejected only request **{row['request_id']}**."
+                                if rejected
+                                else f"Request {row['request_id']} could not be rejected."
                             )
                             st.rerun()
                 else:
@@ -6531,6 +6627,22 @@ def _render_doctor_clinic_requests_tab() -> None:
 def admin_page() -> None:
     """Admin tabs: signup, patient records, payments, commissions, requests."""
     top_navigation("")
+
+    # Row actions deliberately call st.rerun() so the table reloads from the
+    # sheet. Carry the result of the one clicked row across that rerun.
+    notice = st.session_state.pop("admin_action_notice", None)
+    if notice:
+        if isinstance(notice, dict):
+            st.success(notice.get("message", "Action saved."))
+            wa_url = clean_text(notice.get("wa_url"))
+            if wa_url:
+                st.link_button(
+                    "📲 Send ID & password to patient on WhatsApp",
+                    wa_url,
+                    use_container_width=True,
+                )
+        else:
+            st.success(str(notice))
 
     (
         signup_tab,
