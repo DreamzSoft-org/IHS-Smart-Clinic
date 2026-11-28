@@ -427,9 +427,14 @@ def _append_row(tab: str, row: dict):
 
 
 def _update_row(tab: str, row_number: int, updates: dict):
-    sheet_headers = _sheet_headers(tab)
     to_sheet = _LOGICAL_TO_SHEET if tab == "patients" else {}
     ws = _ws(tab)
+    # Match the sheet's ACTUAL header order. Older installs can have columns
+    # (e.g. doctor_name) in a different position than SCHEMA; writing by the
+    # static schema would put "status" into "reason" and corrupt the record.
+    sheet_headers = [str(v).strip() for v in _call_with_retry(ws.row_values, 1)]
+    if not sheet_headers:
+        sheet_headers = _sheet_headers(tab)
     for key, value in updates.items():
         sheet_key = to_sheet.get(key, key)
         if sheet_key not in sheet_headers:
