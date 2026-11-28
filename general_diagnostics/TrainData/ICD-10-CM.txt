@@ -73270,7 +73270,7 @@
 <p> Includes </p>
 <p> transitory endocrine and metabolic disturbances caused by the infant's response to maternal endocrine and metabolic factors, or its adjustment to extrauterine environment </p>
 <p> Pediatric ICD-10-CM Codes </p>
-<p> The following 114 ICD-10-CM codes are intended for pediatric patients of age 0 – 17 years inclusive as each code is clinically and virtually impossible to be applicable to any age outside of this range. </p>
+<p> The following 114 ICD-10-CM codes are intended for pediatric patients of age 0 - 17 years inclusive as each code is clinically and virtually impossible to be applicable to any age outside of this range. </p>
 <p> Reye's syndrome </p>
 <p> 2016 2017 2018 2019 Billable/Specific Code Pediatric Dx (0-17 years) </p>
 <p> Code First </p>
