@@ -5057,7 +5057,7 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                         background:#fffbeb; margin-bottom:10px; max-width:520px;">
                 <div style="font-weight:800; color:#92400e; letter-spacing:.04em; font-size:0.85rem;
                             text-transform:uppercase;">Registration fee</div>
-                <div style="font-size:1.6rem; font-weight:800; color:#0f172a; margin:4px 0;">Rs. 280 <span style="font-size:0.9rem; font-weight:600; color:#64748b;">, one time only</span></div>
+                <div style="font-size:1.6rem; font-weight:800; color:#0f172a; margin:4px 0;">Rs. 280<span style="font-size:0.9rem; font-weight:600; color:#64748b;">, one time only</span></div>
                 <div style="font-size:0.82rem; color:#78350f;">
                     Pay once to activate your patient account. Admin confirms payment
                     and unlocks all services. Transfer to Askari A/C 07250200024687;
