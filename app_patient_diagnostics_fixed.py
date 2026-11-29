@@ -3677,7 +3677,6 @@ def login_page() -> None:
             "<p class='login-subtitle'>Sign in with the username and password issued by your clinic or administrator.</p>",
             unsafe_allow_html=True,
         )
-        st.caption("Doctors can sign in here too. Choose Doctor as User type and use your PMDC No.")
 
         sheet_ready, sheet_error = google_sheet_ready()
         if not sheet_ready:
