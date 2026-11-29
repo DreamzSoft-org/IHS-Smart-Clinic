@@ -1558,6 +1558,8 @@ USER_TYPE_OPTIONS = [
 # Signed clinics registry. These three clinics are verified IHS partners
 # and are visible in both the patient portal and the doctors portal.
 # ---------------------------------------------------------
+DEFAULT_CLINIC_ID = "ihs"
+
 CLINICS = [
     {
         "id": "ihs",
@@ -1612,10 +1614,9 @@ def clinic_id_from_label(label: str) -> str:
 
 
 def clinic_choice_index(user: dict[str, str]) -> int:
-    """Default the check-in clinic to the clinic selected at login."""
-    primary_clinic = clean_text(user.get("clinic_id", "")).split(",")[0].strip()
+    """Default the check-in clinic to IHS Smart Clinic."""
     for index, label in enumerate(clinic_choice_labels()):
-        if clinic_id_from_label(label) == primary_clinic:
+        if clinic_id_from_label(label).casefold() == DEFAULT_CLINIC_ID.casefold():
             return index
     return 0
 
@@ -3507,7 +3508,7 @@ def create_user(
         "",  # cnic_id
         "",  # profile_photo
         "",  # pmdc_no
-        "",  # clinic_id
+        DEFAULT_CLINIC_ID,  # clinic_id
     ]
     with USER_ID_LOCK:
         # Recheck immediately before writing in case this function is changed
@@ -3535,7 +3536,7 @@ def create_user(
         "cnic_id": "",
         "profile_photo": "",
         "pmdc_no": "",
-        "clinic_id": "",
+        "clinic_id": DEFAULT_CLINIC_ID,
     }
 
 
@@ -3707,14 +3708,9 @@ def login_page() -> None:
                         key="login_other_user_type",
                     )
 
-                login_clinic_id = ""
-                if login_user_type == "Patient":
-                    clinic_label = st.selectbox(
-                        "Clinic (check-in location)",
-                        clinic_choice_labels(),
-                        key="login_clinic_selector",
-                    )
-                    login_clinic_id = clinic_id_from_label(clinic_label)
+                # Accounts are linked to IHS Smart Clinic automatically; no
+                # clinic selection is required at sign-in.
+                login_clinic_id = DEFAULT_CLINIC_ID
 
                 identifier = st.text_input(
                     "Username or email",
@@ -5102,19 +5098,12 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
             key=f"{widget_prefix}_username",
         )
         doctor_pmdc = ""
-        doctor_clinic_label = ""
         if clean_text(signup_user_type).casefold() == "doctor":
             doctor_pmdc = st.text_input(
                 "PMDC No. *",
                 placeholder="e.g. 12345",
-                help="Doctors sign in at the Doctors Portal using this PMDC No.",
+                help="Doctors sign in through the normal login page using this PMDC No.",
                 key=f"{widget_prefix}_pmdc",
-            )
-            clinic_labels = clinic_choice_labels()
-            doctor_clinic_label = st.selectbox(
-                "Primary clinic",
-                clinic_labels,
-                key=f"{widget_prefix}_doctor_clinic",
             )
         new_password = st.text_input(
             "Choose password",
@@ -5180,7 +5169,7 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                         user["user_id"],
                         {
                             "pmdc_no": normalize_pmdc(doctor_pmdc),
-                            "clinic_id": clinic_id_from_label(doctor_clinic_label),
+                            "clinic_id": DEFAULT_CLINIC_ID,
                         },
                     )
                 if clean_text(signup_user_type).casefold() == "patient":
@@ -6210,7 +6199,7 @@ def _signed_clinic_card(clinic: dict[str, object], key_prefix: str, for_doctor: 
         clinic_id = str(clinic["id"])
         if clinic_id.casefold() in joined:
             st.success("You are linked to this clinic")
-        else:
+        elif clinic_id.casefold() == DEFAULT_CLINIC_ID.casefold():
             existing = [
                 r for r in list_doctor_clinic_requests()
                 if clean_text(r["doctor_id"]).casefold()
@@ -6241,7 +6230,7 @@ def _signed_clinic_card(clinic: dict[str, object], key_prefix: str, for_doctor: 
 def _render_signed_clinics_panel(for_doctor: bool = False, key_prefix: str = "signed") -> None:
     st.subheader("Signed Clinics")
     st.caption(
-        "Verified IHS partner clinics. Patients can check in here; doctors can request to join."
+        "Verified IHS partner clinics. Patients can check in here; doctors are linked to IHS Smart Clinic."
     )
     columns = st.columns(len(CLINICS))
     for column, clinic in zip(columns, CLINICS):
@@ -6290,7 +6279,6 @@ def _render_clinic_checkin_panel(user: dict[str, str]) -> None:
                 phone,
                 notes,
             )
-            update_user_fields(user.get("user_id", ""), {"clinic_id": clinic_id})
             st.success(f"Checked in at {clinic_name(clinic_id)}. Reference: {checkin_id}")
             st.rerun()
         except Exception as error:
@@ -6457,10 +6445,6 @@ def _render_doctor_accounts_tab() -> None:
             pmdc_no = st.text_input("PMDC No.", placeholder="e.g. 12345")
         with doctor_cols[0]:
             doctor_email = st.text_input("Email (optional)")
-        with doctor_cols[1]:
-            doctor_clinic = st.selectbox(
-                "Primary clinic", clinic_choice_labels(), key="admin_doctor_clinic"
-            )
         create_doctor = st.form_submit_button("Create doctor account", use_container_width=True)
 
     if create_doctor:
@@ -6484,7 +6468,7 @@ def _render_doctor_accounts_tab() -> None:
                     created["user_id"],
                     {
                         "pmdc_no": normalized_pmdc,
-                        "clinic_id": clinic_id_from_label(doctor_clinic),
+                        "clinic_id": DEFAULT_CLINIC_ID,
                     },
                 )
                 st.session_state["admin_action_notice"] = (
@@ -6528,8 +6512,8 @@ def _render_doctor_accounts_tab() -> None:
 def _render_doctor_clinic_requests_tab() -> None:
     st.subheader("Doctor Clinic Join Requests")
     st.caption(
-        "Doctors request to join a signed clinic from the Doctors Portal. "
-        "Approve to link the clinic to their account."
+        "Doctors are linked to IHS Smart Clinic. Approving a request clears it "
+        "without changing that clinic link."
     )
     rows = list_doctor_clinic_requests()
     if not rows:
@@ -6565,21 +6549,9 @@ def _render_doctor_clinic_requests_tab() -> None:
                                     "No clinic was linked."
                                 )
                             else:
-                                existing = [
-                                    part.strip()
-                                    for part in clean_text(
-                                        user.get("clinic_id", "")
-                                    ).split(",")
-                                    if part.strip()
-                                ]
-                                clinic_id = clean_text(row["clinic_id"])
-                                if clinic_id.casefold() not in [
-                                    item.casefold() for item in existing
-                                ]:
-                                    existing.append(clinic_id)
                                 linked = update_user_fields(
                                     row["doctor_id"],
-                                    {"clinic_id": ",".join(existing)},
+                                    {"clinic_id": DEFAULT_CLINIC_ID},
                                 )
                                 approved = update_doctor_clinic_request(
                                     row["request_id"],
@@ -6588,9 +6560,8 @@ def _render_doctor_clinic_requests_tab() -> None:
                                 )
                                 if linked and approved:
                                     st.session_state["admin_action_notice"] = (
-                                        f"Approved only request **{row['request_id']}** and linked "
-                                        f"{row['doctor_name'] or row['doctor_id']} to "
-                                        f"**{row['clinic_name']}**."
+                                        f"Approved only request **{row['request_id']}**. "
+                                        "Account remains linked to IHS Smart Clinic."
                                     )
                                 else:
                                     st.session_state["admin_action_notice"] = (
