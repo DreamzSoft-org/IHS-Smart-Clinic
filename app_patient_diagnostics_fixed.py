@@ -9195,6 +9195,24 @@ def startup_intro_page():
             overflow: hidden !important;
         }
 
+        .startup-logo {
+            position: fixed !important;
+            top: 3vh !important;
+            left: 50% !important;
+            transform: translateX(-50%) !important;
+            z-index: 1000 !important;
+            background: rgba(255, 255, 255, 0.94) !important;
+            border-radius: 999px !important;
+            padding: 6px 18px !important;
+            box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12) !important;
+        }
+
+        .startup-logo img {
+            width: 112px !important;
+            height: 112px !important;
+            object-fit: contain !important;
+        }
+
         div[data-testid="stImage"] {
             position: fixed !important;
             inset: 0 !important;
@@ -9257,6 +9275,12 @@ def startup_intro_page():
         """,
         unsafe_allow_html=True,
     )
+
+    if FLIP_LOGO_DATA:
+        st.markdown(
+            "<div class='startup-logo'>" + flip_logo_html(112) + "</div>",
+            unsafe_allow_html=True,
+        )
 
     if not STARTUP_SCREEN_1.exists() or not STARTUP_SCREEN_2.exists():
         st.error("Startup images are missing.")
