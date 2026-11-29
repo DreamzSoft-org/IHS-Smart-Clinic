@@ -3677,6 +3677,7 @@ def login_page() -> None:
             "<p class='login-subtitle'>Sign in with the username and password issued by your clinic or administrator.</p>",
             unsafe_allow_html=True,
         )
+        st.caption("Doctors can sign in here too. Choose Doctor as User type and use your PMDC No.")
 
         sheet_ready, sheet_error = google_sheet_ready()
         if not sheet_ready:
@@ -3689,11 +3690,6 @@ def login_page() -> None:
                 st.code(sheet_error)
             st.stop()
 
-        st.markdown(
-            "<div style='text-align:right;font-size:0.82rem;margin-bottom:0.3rem;'>"
-            "<a href='/?view=doctors'>Doctor? Sign in at the Doctors Portal →</a></div>",
-            unsafe_allow_html=True,
-        )
         login_tab, signup_tab = st.tabs(["Log in", "Sign up / Registration"])
 
         with login_tab:
@@ -7116,6 +7112,8 @@ def web_clinic_booking_page() -> None:
 def doctor_my_bookings_page() -> None:
     top_navigation("My Bookings")
 
+    import html
+
     user = st.session_state.get("current_user", {}) or {}
     doctor_id = clean_text(user.get("user_id"))
     st.markdown(f"Signed in as **{clean_text(user.get('full_name')) or doctor_id}** (Doctor)")
@@ -7132,18 +7130,87 @@ def doctor_my_bookings_page() -> None:
         st.info("No bookings yet.")
         return
 
+    patients_by_id: dict[str, dict[str, str]] = {}
+    try:
+        for account in get_all_users():
+            account_id = clean_text(account.get("user_id")).casefold()
+            if account_id:
+                patients_by_id[account_id] = account
+    except Exception:
+        st.caption("Patient names could not be loaded from the account sheet. IDs are shown instead.")
+
+    def whatsapp_number(value: str) -> str:
+        digits = "".join(ch for ch in value if ch.isdigit())
+        if digits.startswith("0"):
+            return "92" + digits[1:]
+        if digits and not digits.startswith("92"):
+            return "92" + digits
+        return digits
+
     st.markdown("**Upcoming & past appointments**")
-    table_rows = []
-    for row in rows:
-        table_rows.append({
-            "ID": row.get("appointment_id", ""),
-            "Date": row.get("date", ""),
-            "Patient": row.get("patient_id", ""),
-            "Mode": row.get("consultation_mode", ""),
-            "Reason": str(row.get("reason", ""))[:80],
-            "Status": row.get("status", ""),
-        })
-    st.dataframe(pd.DataFrame(table_rows), use_container_width=True, hide_index=True)
+    st.caption("Patient contact details are taken from the booking, with the account phone used as backup.")
+
+    for row in sorted(rows, key=lambda item: clean_text(item.get("date")), reverse=True):
+        reference = clean_text(row.get("appointment_id")) or "N/A"
+        patient_id = clean_text(row.get("patient_id"))
+        account = patients_by_id.get(patient_id.casefold(), {})
+        patient_name = clean_text(account.get("full_name")) or patient_id or "N/A"
+        booking_phone = clean_text(row.get("contact_phone"))
+        if booking_phone.casefold().startswith("#") or "error" in booking_phone.casefold():
+            booking_phone = ""
+        phone = booking_phone or clean_text(account.get("contact_info")) or "N/A"
+        date_time = clean_text(row.get("date")) or "N/A"
+        mode = clean_text(row.get("consultation_mode")).replace("_", " ").title() or "N/A"
+        reason = clean_text(row.get("reason")) or "N/A"
+        status = clean_text(row.get("status")).title() or "N/A"
+        booked_at = clean_text(row.get("created_at"))[:19].replace("T", " ") or "N/A"
+        duration = clean_text(row.get("duration_minutes")) or "30"
+        cnic = clean_text(account.get("cnic_id")) or "N/A"
+        email = clean_text(account.get("email")) or "N/A"
+
+        with st.container(border=True):
+            head_cols = st.columns([3, 1.3])
+            with head_cols[0]:
+                st.markdown(
+                    f"<div style='font-weight:800; color:#0f172a;'>{html.escape(patient_name)}</div>"
+                    f"<div style='font-size:0.82rem; color:#475569;'>Patient ID: <b>{html.escape(patient_id or 'N/A')}</b>  ·  Reference: <b>{html.escape(reference)}</b></div>"
+                    f"<div style='font-size:0.82rem; color:#475569;'>Date and time: <b>{html.escape(date_time)}</b>  ·  Mode: {html.escape(mode)}  ·  Status: {html.escape(status)}</div>",
+                    unsafe_allow_html=True,
+                )
+            with head_cols[1]:
+                phone_digits = whatsapp_number(phone)
+                if phone_digits:
+                    wa_msg = (
+                        f"Assalamualaikum! This is IHS regarding your appointment {reference} "
+                        f"on {date_time}. I am your doctor and wanted to confirm your booking."
+                    )
+                    st.link_button(
+                        f"📲 WhatsApp {phone}",
+                        f"https://wa.me/{phone_digits}?text={wa_msg}",
+                        use_container_width=True,
+                    )
+                else:
+                    st.caption("No WhatsApp number on file")
+
+            detail_cols = st.columns([1, 1])
+            with detail_cols[0]:
+                st.markdown(
+                    f"**Contact:** {phone}  \n"
+                    f"**Email:** {email}  \n"
+                    f"**CNIC:** {cnic}"
+                )
+            with detail_cols[1]:
+                st.markdown(
+                    f"**Booked:** {booked_at}  \n"
+                    f"**Duration:** {duration} min"
+                )
+
+            st.markdown(
+                f"<div style='font-size:0.85rem; color:#1f2937; margin-top:6px; background:#f8fafc;\n"
+                f"border-left:4px solid #bfdbfe; padding:8px 10px; border-radius:6px; white-space:pre-wrap;'>"
+                f"<b>Reason:</b> {html.escape(reason)}</div>",
+                unsafe_allow_html=True,
+            )
 
 
 def dashboard_page() -> None:

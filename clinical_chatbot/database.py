@@ -422,7 +422,11 @@ def _append_row(tab: str, row: dict):
             current_headers = [str(v).strip() for v in _call_with_retry(ws.row_values, 1)]
         values = [row.get(header, "") for header in current_headers]
 
-    _call_with_retry(ws.append_row, values, value_input_option="USER_ENTERED")
+    # Appointment phone numbers often start with "+". USER_ENTERED makes
+    # Sheets read that as a formula and store #ERROR!, so appointment rows are
+    # written as literal text. Other tabs keep their existing behaviour.
+    value_option = "RAW" if tab == "appointments" else "USER_ENTERED"
+    _call_with_retry(ws.append_row, values, value_input_option=value_option)
     _invalidate(tab)
 
 
