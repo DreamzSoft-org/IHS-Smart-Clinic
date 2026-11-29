@@ -6388,19 +6388,19 @@ def doctor_portal_page() -> None:
         _render_doctor_portal_login()
         return
 
-    top_navigation("")
-    st.success(
-        f"{doctor_display_name(user.get('full_name', 'Doctor'))} · "
-        f"PMDC {user.get('pmdc_no') or 'not set'} · "
-        f"{user.get('user_id', '')}"
-    )
-
     if st.session_state.active_page == "doctor_my_bookings":
         doctor_my_bookings_page()
         if st.button("← Back to Doctor Portal", use_container_width=True):
             st.session_state.active_page = "dashboard"
             st.rerun()
         return
+
+    top_navigation("")
+    st.success(
+        f"{doctor_display_name(user.get('full_name', 'Doctor'))} · "
+        f"PMDC {user.get('pmdc_no') or 'not set'} · "
+        f"{user.get('user_id', '')}"
+    )
 
     _render_signed_clinics_panel(for_doctor=True, key_prefix="doctor")
 
