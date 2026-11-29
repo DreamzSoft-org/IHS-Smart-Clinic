@@ -2619,6 +2619,113 @@ def update_doctor_clinic_request(
         return False
 
 
+PATIENT_CLINIC_REQUESTS_SHEET = "PatientClinicRequests"
+PATIENT_CLINIC_REQUEST_HEADERS = [
+    "request_id",
+    "patient_id",
+    "patient_name",
+    "clinic_id",
+    "clinic_name",
+    "status",
+    "created_at",
+    "notes",
+]
+
+
+def list_patient_clinic_requests() -> list[dict[str, str]]:
+    return _read_clinic_rows(
+        PATIENT_CLINIC_REQUESTS_SHEET, PATIENT_CLINIC_REQUEST_HEADERS
+    )
+
+
+def create_patient_clinic_request(
+    patient_id: str,
+    patient_name: str,
+    clinic_id: str,
+    notes: str = "",
+) -> str:
+    worksheet = get_clinic_worksheet(
+        PATIENT_CLINIC_REQUESTS_SHEET, PATIENT_CLINIC_REQUEST_HEADERS
+    )
+    import time as _time
+
+    request_id = f"PCR-{int(_time.time() * 1000) % 1000000000:09d}"
+    worksheet.append_row(
+        [
+            request_id,
+            clean_text(patient_id),
+            clean_text(patient_name),
+            clean_text(clinic_id),
+            clinic_name(clinic_id),
+            "pending",
+            datetime.now().strftime("%Y-%m-%d %H:%M"),
+            clean_text(notes),
+        ],
+        value_input_option="RAW",
+    )
+    return request_id
+
+
+def update_patient_clinic_request(
+    request_id: str, row_number: int | None = None, **fields
+) -> bool:
+    """Update one patient clinic request, pinned to the clicked sheet row."""
+    try:
+        worksheet = get_clinic_worksheet(
+            PATIENT_CLINIC_REQUESTS_SHEET, PATIENT_CLINIC_REQUEST_HEADERS
+        )
+        target = None
+        if row_number is not None:
+            for row in list_patient_clinic_requests():
+                if int(row["row"]) == int(row_number):
+                    target = row
+                    break
+        if target is None:
+            for row in list_patient_clinic_requests():
+                if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
+                    target = row
+                    break
+        if target is None:
+            return False
+        values = [
+            clean_text(target.get(header))
+            for header in PATIENT_CLINIC_REQUEST_HEADERS
+        ]
+        for key, value in fields.items():
+            if key in PATIENT_CLINIC_REQUEST_HEADERS:
+                values[PATIENT_CLINIC_REQUEST_HEADERS.index(key)] = clean_text(value)
+        target_row = int(target["row"])
+        last_column = _column_letter(len(PATIENT_CLINIC_REQUEST_HEADERS))
+        worksheet.update(
+            [values],
+            f"A{target_row}:{last_column}{target_row}",
+            value_input_option="RAW",
+        )
+        st.cache_resource.clear()
+        return True
+    except Exception:
+        return False
+
+
+def link_clinic_to_user(user_id: str, clinic_id: str) -> bool:
+    """Add one clinic to a user while keeping IHS Smart Clinic as the primary link."""
+    user = find_user_by_id(user_id)
+    if not user:
+        return False
+    current = [
+        part.strip()
+        for part in clean_text(user.get("clinic_id", "")).split(",")
+        if part.strip()
+    ]
+    lower_current = [item.casefold() for item in current]
+    if DEFAULT_CLINIC_ID.casefold() not in lower_current:
+        current.insert(0, DEFAULT_CLINIC_ID)
+        lower_current.insert(0, DEFAULT_CLINIC_ID.casefold())
+    if clinic_id and clinic_id.casefold() not in lower_current:
+        current.append(clinic_id)
+    return update_user_fields(user_id, {"clinic_id": ",".join(current)})
+
+
 def list_patient_checkins(patient_id: str = "") -> list[dict[str, str]]:
     rows = _read_clinic_rows(CLINIC_CHECKINS_SHEET, CLINIC_CHECKIN_HEADERS)
     if patient_id:
@@ -6189,48 +6296,72 @@ def _signed_clinic_card(clinic: dict[str, object], key_prefix: str, for_doctor: 
         """,
         unsafe_allow_html=True,
     )
+    user = st.session_state.get("current_user", {}) or {}
+    if not for_doctor and clean_text(user.get("user_type")).casefold() != "patient":
+        return
+
+    joined = [
+        part.strip().casefold()
+        for part in clean_text(user.get("clinic_id")).split(",")
+        if part.strip()
+    ]
+    clinic_id = str(clinic["id"])
+    user_id = clean_text(user.get("user_id"))
+    user_name = clean_text(user.get("full_name"))
+
+    if clinic_id.casefold() in joined:
+        st.success("You are linked to this clinic")
+        return
+
     if for_doctor:
-        user = st.session_state.get("current_user", {}) or {}
-        joined = [
-            part.strip().casefold()
-            for part in clean_text(user.get("clinic_id")).split(",")
-            if part.strip()
+        pending = [
+            row for row in list_doctor_clinic_requests()
+            if clean_text(row["doctor_id"]).casefold() == user_id.casefold()
+            and clean_text(row["clinic_id"]).casefold() == clinic_id.casefold()
+            and clean_text(row["status"]).casefold() == "pending"
         ]
-        clinic_id = str(clinic["id"])
-        if clinic_id.casefold() in joined:
-            st.success("You are linked to this clinic")
-        elif clinic_id.casefold() == DEFAULT_CLINIC_ID.casefold():
-            existing = [
-                r for r in list_doctor_clinic_requests()
-                if clean_text(r["doctor_id"]).casefold()
-                == clean_text(user.get("user_id")).casefold()
-                and clean_text(r["clinic_id"]).casefold() == clinic_id.casefold()
-                and clean_text(r["status"]).casefold() == "pending"
-            ]
-            if existing:
-                st.info("Join request pending admin approval")
-            elif st.button(
-                f"Join {clinic['short_name']}",
-                key=f"{key_prefix}_join_{clinic_id}",
-                use_container_width=True,
-            ):
-                try:
-                    request_id = create_doctor_clinic_request(
-                        user.get("user_id", ""),
-                        user.get("full_name", ""),
-                        user.get("pmdc_no", ""),
-                        clinic_id,
-                    )
-                    st.success(f"Join request sent ({request_id}).")
-                    st.rerun()
-                except Exception as error:
-                    st.error(f"Could not send request: {error}")
+    else:
+        pending = [
+            row for row in list_patient_clinic_requests()
+            if clean_text(row["patient_id"]).casefold() == user_id.casefold()
+            and clean_text(row["clinic_id"]).casefold() == clinic_id.casefold()
+            and clean_text(row["status"]).casefold() == "pending"
+        ]
+
+    if pending:
+        st.info("Join request pending admin approval")
+        return
+
+    if st.button(
+        f"Join {clinic['short_name']}",
+        key=f"{key_prefix}_join_{clinic_id}",
+        use_container_width=True,
+    ):
+        try:
+            if for_doctor:
+                request_id = create_doctor_clinic_request(
+                    user_id,
+                    user_name,
+                    clean_text(user.get("pmdc_no")),
+                    clinic_id,
+                )
+            else:
+                request_id = create_patient_clinic_request(
+                    user_id,
+                    user_name,
+                    clinic_id,
+                )
+            st.success(f"Join request sent ({request_id}).")
+            st.rerun()
+        except Exception as error:
+            st.error(f"Could not send request: {error}")
 
 
 def _render_signed_clinics_panel(for_doctor: bool = False, key_prefix: str = "signed") -> None:
     st.subheader("Signed Clinics")
     st.caption(
-        "Verified IHS partner clinics. Patients can check in here; doctors are linked to IHS Smart Clinic."
+        "IHS Smart Clinic is linked automatically. Join Smile or PHC below; "
+        "the admin approves the request before the clinic is linked."
     )
     columns = st.columns(len(CLINICS))
     for column, clinic in zip(columns, CLINICS):
@@ -6512,8 +6643,8 @@ def _render_doctor_accounts_tab() -> None:
 def _render_doctor_clinic_requests_tab() -> None:
     st.subheader("Doctor Clinic Join Requests")
     st.caption(
-        "Doctors are linked to IHS Smart Clinic. Approving a request clears it "
-        "without changing that clinic link."
+        "Approve links the requested clinic to the doctor's account. "
+        "IHS Smart Clinic stays as the primary link."
     )
     rows = list_doctor_clinic_requests()
     if not rows:
@@ -6549,9 +6680,9 @@ def _render_doctor_clinic_requests_tab() -> None:
                                     "No clinic was linked."
                                 )
                             else:
-                                linked = update_user_fields(
+                                linked = link_clinic_to_user(
                                     row["doctor_id"],
-                                    {"clinic_id": DEFAULT_CLINIC_ID},
+                                    clean_text(row["clinic_id"]),
                                 )
                                 approved = update_doctor_clinic_request(
                                     row["request_id"],
@@ -6561,7 +6692,8 @@ def _render_doctor_clinic_requests_tab() -> None:
                                 if linked and approved:
                                     st.session_state["admin_action_notice"] = (
                                         f"Approved only request **{row['request_id']}**. "
-                                        "Account remains linked to IHS Smart Clinic."
+                                        f"{row['doctor_name'] or row['doctor_id']} is now "
+                                        f"linked to {row['clinic_name']}."
                                     )
                                 else:
                                     st.session_state["admin_action_notice"] = (
@@ -6576,6 +6708,88 @@ def _render_doctor_clinic_requests_tab() -> None:
                             use_container_width=True,
                         ):
                             rejected = update_doctor_clinic_request(
+                                row["request_id"],
+                                row_number=int(row["row"]),
+                                status="rejected",
+                            )
+                            st.session_state["admin_action_notice"] = (
+                                f"Rejected only request **{row['request_id']}**."
+                                if rejected
+                                else f"Request {row['request_id']} could not be rejected."
+                            )
+                            st.rerun()
+                else:
+                    st.markdown(f"Status: **{row['status'].title()}**")
+
+
+def _render_patient_clinic_requests_tab() -> None:
+    st.subheader("Patient Clinic Join Requests")
+    st.caption(
+        "Approve links the requested clinic to the patient's account. "
+        "IHS Smart Clinic stays as the primary link."
+    )
+    rows = list_patient_clinic_requests()
+    if not rows:
+        st.info("No patient clinic requests yet.")
+        return
+    rows.sort(key=lambda row: row.get("created_at", ""), reverse=True)
+    for row in rows:
+        with st.container(border=True):
+            cols = st.columns([3, 2])
+            with cols[0]:
+                st.markdown(
+                    f"**{row['patient_name'] or row['patient_id']}** · "
+                    f"{row['patient_id']}<br>"
+                    f"Wants to join **{row['clinic_name']}**<br>"
+                    f"<span style='font-size:0.78rem;color:#64748b;'>"
+                    f"{row['request_id']} · {row['created_at']}</span>",
+                    unsafe_allow_html=True,
+                )
+            with cols[1]:
+                status = clean_text(row["status"]).casefold()
+                if status == "pending":
+                    approve_col, reject_col = st.columns(2)
+                    with approve_col:
+                        if st.button(
+                            "✅ Approve",
+                            key=f"pcr_approve_{row['request_id']}",
+                            use_container_width=True,
+                        ):
+                            user = find_user_by_id(row["patient_id"])
+                            if not user:
+                                st.error(
+                                    f"Patient account {row['patient_id']} was not found. "
+                                    "No clinic was linked."
+                                )
+                            else:
+                                linked = link_clinic_to_user(
+                                    row["patient_id"],
+                                    clean_text(row["clinic_id"]),
+                                )
+                                approved = update_patient_clinic_request(
+                                    row["request_id"],
+                                    row_number=int(row["row"]),
+                                    status="approved",
+                                )
+                                if linked and approved:
+                                    st.session_state["admin_action_notice"] = (
+                                        f"Approved only request **{row['request_id']}**. "
+                                        f"{row['patient_name'] or row['patient_id']} is now "
+                                        f"linked to {row['clinic_name']}."
+                                    )
+                                else:
+                                    st.session_state["admin_action_notice"] = (
+                                        f"Request {row['request_id']} was only partially "
+                                        "updated. Check the patient account and retry."
+                                    )
+                                st.rerun()
+                    with reject_col:
+                        if st.button(
+                            "✕ Reject",
+                            key=f"pcr_reject_{row['request_id']}",
+                            use_container_width=True,
+                        ):
+                            rejected = update_patient_clinic_request(
                                 row["request_id"],
                                 row_number=int(row["row"]),
                                 status="rejected",
@@ -6618,6 +6832,7 @@ def admin_page() -> None:
         commissions_tab,
         clinic_tab,
         doctor_accounts_tab,
+        patient_clinics_tab,
         doctor_clinics_tab,
     ) = st.tabs(
         [
@@ -6628,6 +6843,7 @@ def admin_page() -> None:
             "Commissions",
             "Clinic Requests",
             "Doctor Accounts",
+            "Patient Clinics",
             "Doctor Clinics",
         ]
     )
@@ -6652,6 +6868,9 @@ def admin_page() -> None:
 
     with doctor_accounts_tab:
         _render_doctor_accounts_tab()
+
+    with patient_clinics_tab:
+        _render_patient_clinic_requests_tab()
 
     with doctor_clinics_tab:
         _render_doctor_clinic_requests_tab()
