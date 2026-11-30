@@ -9197,19 +9197,20 @@ def startup_intro_page():
 
         .startup-logo {
             position: fixed !important;
-            top: 3vh !important;
-            left: 50% !important;
-            transform: translateX(-50%) !important;
+            top: 2.5vh !important;
+            right: 3vw !important;
+            left: auto !important;
+            transform: none !important;
             z-index: 1000 !important;
             background: rgba(255, 255, 255, 0.94) !important;
             border-radius: 999px !important;
-            padding: 6px 18px !important;
+            padding: 4px 12px !important;
             box-shadow: 0 6px 18px rgba(15, 23, 42, 0.12) !important;
         }
 
         .startup-logo img {
-            width: 112px !important;
-            height: 112px !important;
+            width: 90px !important;
+            height: 90px !important;
             object-fit: contain !important;
         }
 
@@ -9278,7 +9279,7 @@ def startup_intro_page():
 
     if FLIP_LOGO_DATA:
         st.markdown(
-            "<div class='startup-logo'>" + flip_logo_html(112) + "</div>",
+            "<div class='startup-logo'>" + flip_logo_html(90) + "</div>",
             unsafe_allow_html=True,
         )
 
