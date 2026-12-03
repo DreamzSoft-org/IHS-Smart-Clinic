@@ -9306,18 +9306,15 @@ def startup_intro_page():
 
     # Logos from the logos folder, displayed on the left side of the home page.
     logo_files = [
-        ("CIT", "CIT.png"),
-        ("EZShifa", "EZShifa.jpeg"),
-        ("IDC", "idc-logo.png"),
-        ("PHC", "phc.jpg"),
-        ("SmarteHealth", "SmarteHealth.jpg"),
+        "CIT.png",
+        "EZShifa.jpeg",
+        "idc-logo.png",
+        "phc.jpg",
+        "SmarteHealth.jpg",
     ]
-    logo_html = "<div class='logos-left'>"
-    for name, file in logo_files:
-        filepath = str(BASE_DIR / "logos" / file)
-        if Path(filepath).exists():
-            logo_html += f"<img src='{filepath}' alt='{name}'>"
-    logo_html += "</div>"
+    logo_html = "<div style='position: fixed; top: 15vh; left: 2vw; z-index: 999; background: rgba(255,255,255,0.92); border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 18px rgba(15,23,42,0.10);'>" + "".join(
+        "<img src='data:" + ("image/jpeg" if f.lower().endswith((".jpg", ".jpeg")) else "image/png") + ";base64," + base64.b64encode(open(str(BASE_DIR / "logos" / f), "rb").read()).decode() + "' alt='" + f + "' style='width:64px; height:64px; object-fit: contain; display: block; margin: 0 auto;'>" for f in logo_files if Path(str(BASE_DIR / "logos" / f)).exists()
+    ) + "</div>"
     st.markdown(logo_html, unsafe_allow_html=True)
 
     if not STARTUP_SCREEN_1.exists() or not STARTUP_SCREEN_2.exists():
