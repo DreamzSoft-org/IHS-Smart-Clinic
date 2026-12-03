@@ -9214,6 +9214,27 @@ def startup_intro_page():
             object-fit: contain !important;
         }
 
+        .logos-left {
+            position: fixed !important;
+            top: 15vh !important;
+            left: 2vw !important;
+            transform: none !important;
+            z-index: 999 !important;
+        }
+
+        .logos-left img {
+            width: 60px !important;
+            height: 60px !important;
+            object-fit: contain !important;
+            margin-bottom: 12px !important;
+            filter: grayscale(100%) !important;
+        }
+
+        .logos-left img.active {
+            filter: grayscale(0%) !important;
+            border: 2px solid #0f172a !important;
+        }
+
         div[data-testid="stImage"] {
             position: fixed !important;
             inset: 0 !important;
@@ -9282,6 +9303,22 @@ def startup_intro_page():
             "<div class='startup-logo'>" + flip_logo_html(90) + "</div>",
             unsafe_allow_html=True,
         )
+
+    # Logos from the logos folder, displayed on the left side of the home page.
+    logo_files = [
+        ("CIT", "CIT.png"),
+        ("EZShifa", "EZShifa.jpeg"),
+        ("IDC", "idc-logo.png"),
+        ("PHC", "phc.jpg"),
+        ("SmarteHealth", "SmarteHealth.jpg"),
+    ]
+    logo_html = "<div class='logos-left'>"
+    for name, file in logo_files:
+        filepath = str(BASE_DIR / "logos" / file)
+        if Path(filepath).exists():
+            logo_html += f"<img src='{filepath}' alt='{name}'>"
+    logo_html += "</div>"
+    st.markdown(logo_html, unsafe_allow_html=True)
 
     if not STARTUP_SCREEN_1.exists() or not STARTUP_SCREEN_2.exists():
         st.error("Startup images are missing.")
