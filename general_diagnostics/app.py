@@ -3021,6 +3021,102 @@ def main():
                 color: var(--muted);
                 font-size: 0.85rem;
             }
+
+            /* ---------- Phones and small tablets ---------- */
+            @media (max-width: 768px) {
+                .block-container {
+                    max-width: 100% !important;
+                    padding-top: 1rem !important;
+                    padding-left: 0.85rem !important;
+                    padding-right: 0.85rem !important;
+                    padding-bottom: 2rem !important;
+                }
+
+                div[data-testid="stHorizontalBlock"] {
+                    flex-wrap: wrap !important;
+                    row-gap: 0.75rem !important;
+                }
+
+                div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+                    flex: 1 1 100% !important;
+                    width: 100% !important;
+                    min-width: 100% !important;
+                    max-width: 100% !important;
+                }
+
+                div[data-testid="stColumn"] {
+                    padding: 14px 14px 10px 14px;
+                }
+
+                div[data-testid="stTabs"] div[data-baseweb="tab-list"] {
+                    overflow-x: auto !important;
+                    flex-wrap: nowrap !important;
+                    -webkit-overflow-scrolling: touch;
+                }
+
+                div[data-testid="stTabs"] button[data-baseweb="tab"] {
+                    flex: 0 0 auto !important;
+                    white-space: nowrap !important;
+                }
+
+                /* Sidebar filter labels were forced onto one line on desktop. */
+                div[data-testid="stRadio"] {
+                    overflow: visible !important;
+                }
+
+                div[data-testid="stRadio"] div[role="radiogroup"] label p {
+                    white-space: normal !important;
+                    overflow-wrap: anywhere;
+                }
+
+                .header-meta {
+                    flex-wrap: wrap;
+                    justify-content: flex-start;
+                    gap: 10px;
+                }
+
+                div[data-testid="stHorizontalBlock"]:has(.single-header-marker) {
+                    padding: 12px 14px !important;
+                }
+
+                .section-header {
+                    font-size: 1.02rem;
+                }
+
+                .diagnostic-results-section {
+                    padding: 16px;
+                }
+
+                div[data-testid="stMarkdownContainer"] div[style*="grid-template-columns"] {
+                    grid-template-columns: 1fr !important;
+                    gap: 8px !important;
+                }
+
+                div.stButton > button,
+                div[data-testid="stDownloadButton"] > button {
+                    width: 100% !important;
+                    min-height: 46px;
+                }
+
+                div[data-testid="stMetricValue"] {
+                    font-size: 1.4rem !important;
+                }
+            }
+
+            @media (max-width: 480px) {
+                .block-container {
+                    padding-left: 0.6rem !important;
+                    padding-right: 0.6rem !important;
+                }
+
+                div[data-testid="stColumn"] {
+                    padding: 12px 10px 8px 10px;
+                }
+
+                .section-header {
+                    font-size: 0.95rem;
+                }
+            }
         </style>
         """,
         unsafe_allow_html=True,

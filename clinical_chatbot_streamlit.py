@@ -356,8 +356,14 @@ _WRAPPER_HTML = r"""<!DOCTYPE html>
     window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data || {}), '*');
   }
   function resize() {
-    var h = 700;
-    try { h = Math.max(640, window.parent.innerHeight - 110); } catch (e) {}
+    var h = 700, vh = 0;
+    try { vh = window.parent.innerHeight; } catch (e) {}
+    if (vh > 0) {
+      /* On phones, leave room for the Streamlit header/back button instead of
+         forcing a desktop-height frame. */
+      var minH = vh < 700 ? 440 : 640;
+      h = Math.max(minH, vh - 110);
+    }
     document.getElementById('app').style.height = h + 'px';
     post('streamlit:setFrameHeight', { height: h });
   }
@@ -474,6 +480,12 @@ _PAGE_CSS = """
 <style>
   [data-testid="stMainBlockContainer"], .block-container { padding-top: 1rem; padding-bottom: 0; max-width: 100%; }
   [data-testid="stCustomComponentV1"] iframe { border: 0; }
+  @media (max-width: 768px) {
+    [data-testid="stMainBlockContainer"], .block-container {
+      padding-left: 0.55rem; padding-right: 0.55rem; padding-top: 0.6rem;
+    }
+    div[data-testid="stCustomComponentV1"] { margin: 0; }
+  }
 </style>
 """
 

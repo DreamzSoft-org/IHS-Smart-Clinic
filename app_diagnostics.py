@@ -15,6 +15,8 @@ import pandas as pd
 import streamlit as st
 import time
 from sklearn.ensemble import RandomForestClassifier
+
+from responsive_ui import inject_mobile_css
 from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
 
@@ -1230,6 +1232,10 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# Responsive (mobile/tablet) layout layer. Media queries only, so the desktop
+# layout is unchanged.
+inject_mobile_css()
 
 # Highly visible medical background for the authentication page.
 if BACKGROUND_IMAGE_DATA:
@@ -4933,6 +4939,35 @@ def startup_intro_page():
         div[data-testid="stButton"] > button:focus {
             outline: 4px solid #f0bd38 !important;
             outline-offset: 4px !important;
+        }
+
+        /* Phones: keep the full-screen intro usable with one thumb. */
+        @media (max-width: 768px) {
+            .block-container,
+            div[data-testid="stImage"],
+            div[data-testid="stImage"] img {
+                height: 100dvh !important;
+            }
+
+            div[data-testid="stButton"] {
+                right: auto !important;
+                left: 50% !important;
+                top: auto !important;
+                bottom: 8vh !important;
+                transform: translateX(-50%) !important;
+            }
+
+            div[data-testid="stButton"] > button {
+                min-width: 0 !important;
+                min-height: 54px !important;
+                padding: 12px 30px !important;
+                font-size: 1.5rem !important;
+                border-radius: 14px !important;
+            }
+
+            div[data-testid="stButton"] > button p {
+                font-size: 1.5rem !important;
+            }
         }
         </style>
         """,

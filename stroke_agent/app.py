@@ -274,6 +274,83 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# Mobile / small-tablet layout for the standalone stroke screen.
+st.markdown("""
+<style>
+@media (max-width: 768px) {
+    .block-container {
+        padding: 0.85rem 0.75rem 2rem !important;
+    }
+
+    div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        row-gap: 0.75rem !important;
+    }
+
+    div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+        min-width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    .hero-container {
+        padding: 18px 16px !important;
+        border-radius: 20px !important;
+        margin-bottom: 18px !important;
+    }
+
+    .hero-title {
+        font-size: 1.65rem !important;
+        line-height: 1.2 !important;
+    }
+
+    .hero-subtitle {
+        font-size: 0.95rem !important;
+        margin-top: 6px !important;
+    }
+
+    .hero-tagline {
+        margin-top: 10px !important;
+    }
+
+    div[data-testid="stTabs"] div[data-baseweb="tab-list"] {
+        overflow-x: auto !important;
+        flex-wrap: nowrap !important;
+    }
+
+    div[data-testid="stTabs"] button[data-baseweb="tab"] {
+        flex: 0 0 auto !important;
+        white-space: nowrap !important;
+    }
+
+    div.stButton > button {
+        width: 100% !important;
+        min-height: 46px !important;
+    }
+
+    div[data-testid="stMetricValue"] {
+        font-size: 1.4rem !important;
+    }
+
+    div[data-testid="stMarkdownContainer"] div[style*="grid-template-columns"] {
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .block-container {
+        padding: 0.7rem 0.6rem 1.5rem !important;
+    }
+
+    .hero-title {
+        font-size: 1.4rem !important;
+    }
+}
+</style>
+""", unsafe_allow_html=True)
+
 st.markdown("""
 <div class="hero-container">
 

@@ -16,6 +16,13 @@ import pandas as pd
 import streamlit as st
 import time
 from sklearn.ensemble import RandomForestClassifier
+
+try:  # keep the shared stylesheet importable from the runpy Cloud entry point
+    from responsive_ui import inject_mobile_css
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from responsive_ui import inject_mobile_css
+
 from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split
 
@@ -1439,6 +1446,10 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# Responsive (mobile/tablet) layout layer. Media queries only, so the desktop
+# layout is unchanged.
+inject_mobile_css()
 
 # Highly visible medical background for the authentication page.
 if BACKGROUND_IMAGE_DATA:
@@ -9293,6 +9304,52 @@ def startup_intro_page():
             outline: 4px solid #f0bd38 !important;
             outline-offset: 4px !important;
         }
+
+        /* Phones: keep the full-screen intro usable with one thumb. */
+        @media (max-width: 768px) {
+            .block-container {
+                height: 100dvh !important;
+            }
+
+            div[data-testid="stImage"],
+            div[data-testid="stImage"] img {
+                height: 100dvh !important;
+            }
+
+            .startup-logo {
+                top: 1.5vh !important;
+                right: 4vw !important;
+            }
+
+            .startup-logo img {
+                width: 56px !important;
+                height: 56px !important;
+            }
+
+            .ihs-startup-logos {
+                display: none !important;
+            }
+
+            div[data-testid="stButton"] {
+                right: auto !important;
+                left: 50% !important;
+                top: auto !important;
+                bottom: 8vh !important;
+                transform: translateX(-50%) !important;
+            }
+
+            div[data-testid="stButton"] > button {
+                min-width: 0 !important;
+                min-height: 54px !important;
+                padding: 12px 30px !important;
+                font-size: 1.5rem !important;
+                border-radius: 14px !important;
+            }
+
+            div[data-testid="stButton"] > button p {
+                font-size: 1.5rem !important;
+            }
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -9312,7 +9369,7 @@ def startup_intro_page():
         "phc.jpg",
         "SmarteHealth.jpg",
     ]
-    logo_html = "<div style='position: fixed; top: 15vh; left: 2vw; z-index: 999; background: rgba(255,255,255,0.92); border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 18px rgba(15,23,42,0.10);'>" + "".join(
+    logo_html = "<div class='ihs-startup-logos' style='position: fixed; top: 15vh; left: 2vw; z-index: 999; background: rgba(255,255,255,0.92); border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 18px rgba(15,23,42,0.10);'>" + "".join(
         "<img src='data:" + ("image/jpeg" if f.lower().endswith((".jpg", ".jpeg")) else "image/png") + ";base64," + base64.b64encode(open(str(BASE_DIR / "logos" / f), "rb").read()).decode() + "' alt='" + f + "' style='width:64px; height:64px; object-fit: contain; display: block; margin: 0 auto;'>" for f in logo_files if Path(str(BASE_DIR / "logos" / f)).exists()
     ) + "</div>"
     st.markdown(logo_html, unsafe_allow_html=True)

@@ -232,3 +232,58 @@ body {
 .footer a:hover {
     text-decoration: underline;
 }
+
+/* ------------------------------------------------------------------
+   Mobile / small-tablet layout (inline dashboard CSS also has a copy).
+   Kept here so the stylesheet is still usable on its own.
+   ------------------------------------------------------------------ */
+@media (max-width: 768px) {
+    .header {
+        padding: 1.1rem 1rem;
+        margin-bottom: 1.2rem;
+    }
+
+    .header h1 {
+        font-size: 1.45rem;
+    }
+
+    .header p {
+        font-size: 0.95rem;
+    }
+
+    .section-card {
+        padding: 1.1rem;
+        margin-bottom: 1.2rem;
+        border-radius: 0.75rem;
+    }
+
+    .section-header {
+        font-size: 1.1rem;
+        margin-bottom: 1rem;
+        padding-bottom: 0.6rem;
+    }
+
+    .stTextArea textarea {
+        min-height: 140px;
+    }
+
+    .upload-box {
+        padding: 1.5rem 1rem;
+    }
+
+    .file-item {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .file-name {
+        margin-left: 0.5rem;
+        overflow-wrap: anywhere;
+    }
+
+    .diagnostic-results-section {
+        margin-top: 1.5rem;
+        padding: 1.1rem;
+    }
+}
+

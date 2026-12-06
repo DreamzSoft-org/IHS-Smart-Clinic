@@ -191,6 +191,60 @@
         opacity: 1;
       }
     }
+
+    /* ---------- Phones ---------- */
+    @media (max-width: 640px) {
+      body {
+        font-size: 15px;
+      }
+
+      header.card {
+        flex-wrap: wrap;
+        row-gap: 6px;
+        padding-left: 12px;
+        padding-right: 12px;
+      }
+
+      #chatLog {
+        padding: 12px 10px !important;
+      }
+
+      #chatView > div:last-child {
+        padding: 10px !important;
+      }
+
+      #scheduleView .p-6 {
+        padding: 12px !important;
+      }
+
+      .bubble-bot,
+      .bubble-user {
+        max-width: 88% !important;
+      }
+
+      #intakeModal > .card {
+        padding: 18px 16px !important;
+      }
+
+      #intakeModal .text-sm {
+        font-size: 0.85rem;
+      }
+    }
+
+    @media (max-width: 400px) {
+      #chatLog {
+        padding: 10px 8px !important;
+      }
+
+      .bubble-bot,
+      .bubble-user {
+        max-width: 92% !important;
+      }
+
+      header .text-sm.font-bold {
+        font-size: 0.8rem;
+      }
+    }
   </style>
 </head>
 
