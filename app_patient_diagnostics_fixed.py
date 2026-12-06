@@ -6910,6 +6910,10 @@ WEB_CLINIC_FEE = {"GP": 1000, "Specialist": 2250}
 def web_clinic_booking_page() -> None:
     top_navigation("Web Clinic; Book a Doctor")
 
+    if st.button("← Back to Dashboard", key="web_clinic_back_dashboard", type="tertiary"):
+        st.session_state.active_page = "dashboard"
+        st.rerun()
+
     identity = logged_in_patient_identity()
     user_id = identity["user_id"]
     patient_name = identity.get("name", "")
@@ -6919,10 +6923,6 @@ def web_clinic_booking_page() -> None:
         subscription = get_service_subscription(user_id, "appointment_booking") or {}
         render_payment_gate("appointment_booking", identity, subscription)
         return
-
-    if st.button("← Back to Dashboard", key="web_clinic_back_dashboard", type="tertiary"):
-        st.session_state.active_page = "dashboard"
-        st.rerun()
 
     st.markdown(
         """
@@ -7312,6 +7312,10 @@ def web_clinic_booking_page() -> None:
 def doctor_my_bookings_page() -> None:
     top_navigation("My Bookings")
 
+    if st.button("← Back to Dashboard", key="doctor_bookings_back_dashboard", type="tertiary"):
+        st.session_state.active_page = "dashboard"
+        st.rerun()
+
     import html
 
     user = st.session_state.get("current_user", {}) or {}
@@ -7569,7 +7573,7 @@ def dashboard_page() -> None:
             tool_card(
                 "💬",
                 "Clinical Chatbot",
-                "Ask medical questions and get medication guidance here. Doctor appointments are booked from the Web Clinic Booking page.",
+                "Ask medical questions and get medication guidance here.",
                 ready=True,
             )
             if st.button("Open Clinical Chatbot", key="open_chatbot_doctor", use_container_width=True):
@@ -7579,7 +7583,7 @@ def dashboard_page() -> None:
             tool_card(
                 "💬",
                 "Clinical Chatbot",
-                "Ask medical questions and get medication guidance here. Doctor appointments are booked from the Web Clinic Booking page.",
+                "Ask medical questions and get medication guidance here.",
                 ready=True,
             )
             if st.button("Open Clinical Chatbot", key="open_chatbot_patient", use_container_width=True):
@@ -8081,6 +8085,10 @@ def general_diagnostics_page() -> None:
         unsafe_allow_html=True,
     )
 
+    if st.button("← Back to Dashboard", key="gd_back", type="tertiary"):
+        st.session_state.active_page = "dashboard"
+        st.rerun()
+
     identity = logged_in_patient_identity()
     allowed, message, subscription = service_access_allowed(
         str(identity["user_id"]), "full_diagnostics"
@@ -8088,10 +8096,6 @@ def general_diagnostics_page() -> None:
     if not allowed:
         render_payment_gate("full_diagnostics", identity, subscription)
         st.stop()
-
-    if st.button("← Back to Dashboard", key="gd_back", type="tertiary"):
-        st.session_state.active_page = "dashboard"
-        st.rerun()
 
     # On the hosted single-app build, render the very same Full Diagnostics
     # sidebar dashboard that the desktop build shows on port 8600. It is
@@ -8714,6 +8718,10 @@ def agentic_diagnostic_page() -> None:
         unsafe_allow_html=True,
     )
 
+    if st.button("← Back to Dashboard", key="agentic_back_dashboard", type="tertiary"):
+        st.session_state.active_page = "dashboard"
+        st.rerun()
+
     identity = logged_in_patient_identity()
     allowed, message, subscription = service_access_allowed(
         str(identity["user_id"]), "full_diagnostics"
@@ -8721,10 +8729,6 @@ def agentic_diagnostic_page() -> None:
     if not allowed:
         render_payment_gate("full_diagnostics", identity, subscription)
         st.stop()
-
-    if st.button("← Back to Dashboard", key="agentic_back_dashboard", type="tertiary"):
-        st.session_state.active_page = "dashboard"
-        st.rerun()
 
     if CLOUD_DEPLOY:
         st.info(
@@ -8773,6 +8777,9 @@ def clinical_chatbot_page() -> None:
     )
     if not allowed:
         top_navigation("Clinical Chatbot")
+        if st.button("← Back to Dashboard", key="chatbot_back_dashboard", type="tertiary"):
+            st.session_state.active_page = "dashboard"
+            st.rerun()
         render_payment_gate("clinical_chatbot", identity, subscription)
         st.stop()
 
