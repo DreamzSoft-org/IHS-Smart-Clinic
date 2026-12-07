@@ -16,7 +16,33 @@ EMERGENCY_KEYWORDS = [
     "stroke", "face drooping", "slurred speech", "sudden numbness",
     "anaphylaxis", "seizure", "not breathing", "blue lips",
     "worst headache of my life",
+    # Common non-English emergency phrases, so the deterministic safety net
+    # still fires when a patient writes in Urdu/Hindi/Arabic instead of English.
+    # Urdu (script)
+    "سینے میں درد", "سانس نہیں", "سانس نہیں آ", "دم گھٹ", "بے ہوش",
+    "خودکشی", "دورہ", "فالج", "شدید خون", "زہر",
+    # Roman Urdu
+    "seene mein dard", "sine mein dard", "saans nahi", "saans nahin",
+    "dam ghut", "behosh", "khudkushi", "daura", "falij", "shadeed khoon",
+    # Hindi (Devanagari)
+    "सीने में दर्द", "सांस नहीं", "साँस नहीं", "बेहोश", "आत्महत्या",
+    "दौरा", "लकवा", "तेज खून", "जहर",
+    # Arabic
+    "ألم في الصدر", "لا أستطيع التنفس", "فقدان الوعي", "انتحار",
+    "تشنج", "جلطة", "نزيف شديد", "سم",
 ]
+# Shown directly to the patient by the orchestrator, and also returned to any
+# agent that calls this tool. Written in the languages most patients here use:
+# emergency guidance is too important to depend on a model being reachable.
+EMERGENCY_MESSAGE = (
+    "This may be a medical emergency. Call your local emergency number or go to "
+    "the nearest emergency room right now.\n\n"
+    "یہ طبی ایمرجنسی ہو سکتی ہے۔ فوراً اپنے علاقے کا ایمرجنسی نمبر کال کریں یا قریبی ہسپتال کے ایمرجنسی شعبے میں جائیں۔\n\n"
+    "Yeh medical emergency ho sakti hai. Foran apne ilaqay ka emergency number "
+    "call karein ya qareebi hospital ke emergency department mein jayein.\n\n"
+    "यह मेडिकल इमरजेंसी हो सकती है। तुरंत अपने क्षेत्र का इमरजेंसी नंबर कॉल करें या नज़दीकी अस्पताल के इमरजेंसी विभाग में जाएँ।\n\n"
+    "قد تكون هذه حالة طارئة. اتصل برقم الطوارئ في منطقتك أو اذهب إلى أقرب قسم طوارئ الآن."
+)
 
 VALID_APPOINTMENT_ACTIONS = {"create", "lookup", "update", "cancel"}
 VALID_STATUSES = {"scheduled", "cancelled", "completed", "waitlisted"}
@@ -41,11 +67,7 @@ def check_emergency(message: str) -> dict:
             return {
                 "emergency": True,
                 "matched_phrase": phrase,
-                "message": (
-                    "This may be a medical emergency. Advise the patient to call "
-                    "emergency services or go to the nearest ER immediately. "
-                    "Do not proceed with symptom assessment."
-                ),
+                "message": EMERGENCY_MESSAGE,
             }
     return {"emergency": False}
 

@@ -1050,18 +1050,19 @@
     function buildAssessmentSection(out) {
       const sev = (out.severity || '').toLowerCase();
       const sevClass = SEVERITY_TAG_CLASS[sev] || 'tag-teal';
+      const labels = out.labels || {};
       let html = '<div>';
-      if (sev) html += `<span class="inline-block px-2 py-0.5 ${sevClass} rounded text-xs font-semibold mb-1.5">${e(SEVERITY_LABEL[sev] || out.severity)}</span>`;
+      if (sev) html += `<span class="inline-block px-2 py-0.5 ${sevClass} rounded text-xs font-semibold mb-1.5">${e(labels['severity_' + sev] || SEVERITY_LABEL[sev] || out.severity)}</span>`;
       if (out.assessment_summary) html += `<p class="text-sm">${e(out.assessment_summary)}</p>`;
       const selfCare = out.self_care_advice || [];
       if (selfCare.length) {
-        html += '<div class="mt-2"><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">What you can do</p><ul class="text-sm space-y-0.5">';
+        html += `<div class="mt-2"><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">${e(labels.self_care || 'What you can do')}</p><ul class="text-sm space-y-0.5">`;
         for (const step of selfCare) html += `<li>• ${e(step)}</li>`;
         html += '</ul></div>';
       }
       const warnings = out.warning_signs || [];
       if (warnings.length) {
-        html += '<div class="tag-coral rounded-lg p-2 text-sm mt-2"><b>Seek care sooner if you notice:</b><ul>';
+        html += `<div class="tag-coral rounded-lg p-2 text-sm mt-2"><b>${e(labels.warning_signs || 'Seek care sooner if you notice:')}</b><ul>`;
         for (const w of warnings) html += `<li>• ${e(w)}</li>`;
         html += '</ul></div>';
       }
@@ -1071,36 +1072,37 @@
 
     function buildMedicationCard(med) {
       if (med.error) return `<div class="tag-coral rounded-lg p-2 text-sm">${e(med.error)}</div>`;
+      const labels = med.labels || {};
       let html = '';
       const suggestions = med.otc_suggestions || [];
       const selfCare = med.self_care || [];
 
       // Self-care steps (rest, hydration, home remedies etc.)
       if (selfCare.length) {
-        html += '<div class="mb-2"><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">Self-care steps</p><ul class="space-y-0.5">';
+        html += `<div class="mb-2"><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">${e(labels.self_care || 'Self-care steps')}</p><ul class="space-y-0.5">`;
         for (const s of selfCare) html += `<li class="text-sm">• ${e(s)}</li>`;
         html += '</ul></div>';
       }
 
       if (med.escalate) {
-        const label = suggestions.length ? 'One suggestion was withheld; clinical review recommended' : 'No OTC suggestions; this warrants clinical review rather than self-care alone';
+        const label = e(suggestions.length ? (labels.escalate_withheld || 'One suggestion was withheld; clinical review recommended') : (labels.escalate_no_otc || 'No OTC suggestions; this warrants clinical review rather than self-care alone'));
         html += `<div class="tag-coral rounded-lg p-2 text-sm">${label}${med.escalation_reason ? ': ' + e(med.escalation_reason) : '.'}</div>`;
       } else if (suggestions.length) {
-        html += '<div><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">Over-the-counter options (if appropriate)</p><ul class="space-y-1">';
+        html += `<div><p class="text-xs font-semibold mb-1" style="color:var(--ink-soft);">${e(labels.otc_options || 'Over-the-counter options (if appropriate)')}</p><ul class="space-y-1">`;
         for (const s of suggestions) {
           html += `<li class="text-sm"><span class="font-medium">${e(s.option)}</span>${s.note ? `; <span style="color:var(--ink-soft);">${e(s.note)}</span>` : ''}</li>`;
         }
         html += '</ul></div>';
       } else if (med.otc_appropriate === false) {
-        html += `<p class="text-sm" style="color:var(--ink-soft);">OTC medication isn't recommended for this; self-care steps above are the main approach for now.</p>`;
+        html += `<p class="text-sm" style="color:var(--ink-soft);">${e(labels.otc_not_recommended || "OTC medication isn't recommended for this; self-care steps above are the main approach for now.")}</p>`;
       } else if (!selfCare.length) {
         // Neither self-care nor OTC; show a neutral fallback so the card isn't empty
-        html += `<p class="text-sm" style="color:var(--ink-soft);">No specific OTC suggestions for this complaint; follow the general self-care advice in the assessment above.</p>`;
+        html += `<p class="text-sm" style="color:var(--ink-soft);">${e(labels.no_specific_otc || 'No specific OTC suggestions for this complaint; follow the general self-care advice in the assessment above.')}</p>`;
       }
 
       const warnings = med.interaction_warnings || [];
       if (warnings.length) {
-        html += '<div class="tag-amber rounded-lg p-2 text-sm mt-2"><b>Interaction warnings:</b><ul>';
+        html += `<div class="tag-amber rounded-lg p-2 text-sm mt-2"><b>${e(labels.interaction_warnings || 'Interaction warnings:')}</b><ul>`;
         for (const w of warnings) html += `<li>• ${e(w)}</li>`;
         html += '</ul></div>';
       }
@@ -1108,7 +1110,7 @@
       // Red flags from the medication agent (separate from assessment warning_signs)
       const redFlags = med.red_flags || [];
       if (redFlags.length) {
-        html += '<div class="tag-coral rounded-lg p-2 text-sm mt-2"><b>Seek care if you notice:</b><ul>';
+        html += `<div class="tag-coral rounded-lg p-2 text-sm mt-2"><b>${e(labels.red_flags || 'Seek care if you notice:')}</b><ul>`;
         for (const f of redFlags) html += `<li>• ${e(f)}</li>`;
         html += '</ul></div>';
       }
@@ -1199,7 +1201,7 @@
         html += '</ul>';
       }
       if ((lab.flagged_for_doctor || []).length) {
-        html += '<div class="tag-amber rounded-lg p-2 text-sm"><b>Discuss with your doctor:</b><ul>';
+        html += `<div class="tag-amber rounded-lg p-2 text-sm"><b>${e((lab.labels || {}).discuss_doctor || 'Discuss with your doctor:')}</b><ul>`;
         for (const f of lab.flagged_for_doctor) html += `<li>• ${e(f)}</li>`;
         html += '</ul></div>';
       }
@@ -1959,12 +1961,15 @@
 
       if (route === 'ask_medication') {
         // Assessment is done. Ask the user if they want medication recommendations.
+        // The symptom agent supplies these lines in the patient's language
+        // (out.followup); English is only the fallback.
+        const followup = out.followup || {};
         const specialist = out.offer_appointment_specialist || 'General Physician';
         const complaint = conversationSoFar || latestText || '';
-        const medOfferHtml = `<p class="text-sm mt-1">Would you like medication and self-care recommendations for this?</p>
+        const medOfferHtml = `<p class="text-sm mt-1">${e(followup.question || 'Would you like medication and self-care recommendations for this?')}</p>
       <div class="flex gap-2 mt-2">
-        <button onclick="respondMedicationOffer(true, '${e(complaint).replace(/'/g, "\\'").replace(/\n/g, ' ')}', '${specialist.replace(/'/g, "\\'")}', this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg">Yes, show me options</button>
-        <button onclick="respondMedicationOffer(false, '', '${specialist.replace(/'/g, "\\'")}', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">No thanks</button>
+        <button onclick="respondMedicationOffer(true, '${e(complaint).replace(/'/g, "\\'").replace(/\n/g, ' ')}', '${specialist.replace(/'/g, "\\'")}', this)" class="btn-primary text-xs font-semibold px-3 py-1.5 rounded-lg">${e(followup.yes || 'Yes, show me options')}</button>
+        <button onclick="respondMedicationOffer(false, '', '${specialist.replace(/'/g, "\\'")}', this)" class="btn-ghost text-xs font-semibold px-3 py-1.5 rounded-lg">${e(followup.no || 'No thanks')}</button>
       </div>`;
         addCardMessage(medOfferHtml, 'Self-Care & Medication');
         lastRoute = null;
@@ -1976,7 +1981,7 @@
         const med = out.self_care_result || {};
         let medHtml = buildMedicationCard(med);
         if (out.offer_appointment) {
-          medHtml += `<p class="text-sm mt-2">If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.</p>`;
+          medHtml += `<p class="text-sm mt-2">${e((med.labels || {}).booking_hint || 'If you need to see a doctor, please use Web Clinic Booking on your IHS dashboard.')}</p>`;
         }
         if (medHtml) addCardMessage(medHtml, 'Self-Care & Medication');
         lastRoute = null;

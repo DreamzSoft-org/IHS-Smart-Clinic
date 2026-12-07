@@ -53,9 +53,17 @@ load_dotenv(os.path.join(AGENTS_BASE_DIR, "..", ".env"))
 # headers, etc.) is logged server-side via logger.error(..., exc_info=True)
 # instead of being shown to the patient; it's internal/operational detail,
 # not something a patient can act on, and it can expose config info.
+#
+# Kept in the three languages most patients here use, because this message is
+# only ever shown when no model is reachable: there is no LLM left to localize
+# it in that moment, so the safety/status text has to carry itself.
 LLM_UNAVAILABLE_MESSAGE = (
     "Sorry, I'm having trouble reaching the AI service right now. "
-    "Please try again in a moment, or contact the clinic if this keeps happening."
+    "Please try again in a moment, or contact the clinic if this keeps happening.\n"
+    "معذرت، میں اس وقت AI سروس سے رابطہ نہیں کر پا رہا۔ براہِ کرم تھوڑی دیر بعد دوبارہ کوشش کریں، "
+    "یا اگر یہ مسئلہ جاری رہے تو کلینک سے رابطہ کریں۔\n"
+    "Maazrat, main is waqt AI service se rabta nahi kar pa raha. "
+    "Bara-e-karam thori der baad dobara koshish karein, ya masla jari rahe to clinic se rabta karein."
 )
 
 # --- LLM PROVIDER SETUP -----------------------------------------------------
@@ -78,8 +86,9 @@ LLM_FALLBACK_ORDER = [
 
 
 # Kept modest so free/on-demand provider tiers (Groq OTPM, OpenRouter balance
-# remnants) accept every request instead of returning hard rejections.
-_LLM_MAX_OUTPUT_TOKENS = 900
+# remnants) accept every request instead of returning hard rejections. Bumped
+# slightly for the multilingual `labels`/`followup` objects.
+_LLM_MAX_OUTPUT_TOKENS = 1200
 
 
 def _normalize_ollama_base_url(url: str) -> str:
@@ -173,6 +182,67 @@ def _get_llm_chain():
             )
         _llm_chain_cache = chain
     return _llm_chain_cache
+
+
+# Used only for deterministic, non-LLM-generated strings (fallback menus,
+# "no upcoming appointments", unreadable-file notices). Everything that goes
+# through an actual agent is already instructed to answer in the patient's
+# language; this helper exists so the handful of fixed strings can follow it.
+_LOCALIZE_SYSTEM_PROMPT = """You translate short patient-facing messages for a clinic chat assistant.
+Translate the message into the language and script of the patient's message below.
+Return ONLY the translation: no commentary, no quotation marks, no markdown.
+Keep drug names, dates, times and numbers unchanged. If the message is already
+in the patient's language, return it unchanged."""
+
+
+def _response_text(response) -> str:
+    content = response.content if hasattr(response, "content") else str(response)
+    if isinstance(content, list):
+        pieces = []
+        for part in content:
+            if isinstance(part, dict):
+                pieces.append(str(part.get("text", "")))
+            else:
+                pieces.append(str(part))
+        content = "".join(pieces)
+    return str(content or "")
+
+
+async def _localize_to_patient_language(text: str, patient_message: str) -> str:
+    """Translate a fixed patient-facing string into the patient's language.
+
+    Best-effort: returns the original text if every provider fails, so callers
+    can always render something.
+    """
+    if not text or not patient_message or not patient_message.strip():
+        return text
+    try:
+        providers = _get_llm_chain()
+    except Exception as exc:
+        logger.warning("Could not initialize an LLM to localize a fixed message: %s", exc)
+        return text
+    for provider, llm_instance in providers:
+        try:
+            response = await asyncio.wait_for(
+                llm_instance.ainvoke([
+                    {"role": "system", "content": _LOCALIZE_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Patient message:\n{patient_message}\n\n"
+                            f"Message to translate:\n{text}"
+                        ),
+                    },
+                ]),
+                timeout=15,
+            )
+            translated = _response_text(response).strip().strip('"').strip()
+            if translated:
+                return translated
+        except Exception as exc:
+            logger.warning("Localization failed on %s: %s", provider, exc)
+        continue
+    return text
 
 
 # --- TOOLING -----------------------------------------------------------------
@@ -405,6 +475,36 @@ def submit_intake_answers(patient_id: str, answers: dict, stage: str = "profile"
 
 # --- SYSTEM PROMPTS -----------------------------------------------------------
 
+# Appended to every patient-facing JSON prompt so the assistant replies in
+# whatever language the patient used. Structured keys and fixed enum values
+# stay English so the UI and deterministic safety checks keep working; only
+# human-readable text is translated by the model.
+MULTILINGUAL_INSTRUCTION = """
+
+MULTILINGUAL BEHAVIOUR (applies to every response):
+- The patient may write in ANY language or script (English, Urdu, Roman Urdu, Arabic, Hindi, Pashto, Sindhi, Punjabi, Bengali, etc.). Detect the language of the patient's most recent message and reply in that SAME language and script (Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out).
+- Write EVERY patient-facing text value in that language: summaries, advice, warning signs, questions, explanations, notes, reasons, and any other human-readable string. Never answer in English unless the patient wrote in English.
+- If the patient mixes languages, follow the dominant language of their latest message.
+- If the patient sent no text at all (for example an uploaded lab report or image), use the language of the report/document itself, or the language the patient has been using in this conversation if that is clear.
+- Keep JSON keys and fixed enum values (for example "mild"/"urgent"/"emergency", "normal"/"high"/"low", true/false) in English exactly as specified.
+- Also set "detected_language" to the English name of the language you replied in (for example "Urdu", "Roman Urdu", "Arabic", "Spanish").
+- Translate the short UI headings inside any optional "labels" / "followup" objects into the patient's language too; keep their keys in English exactly as specified.
+- Standard medical/drug names may stay in their usual international form when that is clearer, but all surrounding guidance must be in the patient's language.
+"""
+
+# Same idea for plain-text answers (the general health assistant returns free
+# text, not JSON, so there is no detected_language field to fill in).
+MULTILINGUAL_TEXT_INSTRUCTION = """
+
+MULTILINGUAL BEHAVIOUR: The patient may write in ANY language or script. Detect the language of their most recent message and answer entirely in that same language and script (for example Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out). Never answer in English unless the patient wrote in English. If the patient mixes languages, follow the dominant language of their latest message.
+"""
+
+# Classification prompts only need to *understand* any language; their output
+# stays in the fixed English vocabulary the code expects.
+MULTILINGUAL_UNDERSTANDING_INSTRUCTION = """
+
+The patient's message may be written in any language or script. Understand it correctly regardless of language, and keep your JSON output keys and fixed values in English exactly as specified."""
+
 SYMPTOM_CHECKER_SYSTEM_PROMPT = """You are a Symptom Checker agent in a research-prototype CDSS. You behave like an experienced nurse triage line, NOT a diagnosis bot; you are NOT a licensed clinician and must never present output as, or imply, a diagnosis.
 
 You have a tool to look up a patient's record (allergies, current medications, history, and today's visit context). Use it when the patient's medical history, allergies, or visit context could change your assessment.
@@ -441,8 +541,14 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "warning_signs": ["string"],
   "appointment_recommended": true | false,
   "recommended_specialist": "string or null",
-  "clarifying_question": "string or null"
-}"""
+  "clarifying_question": "string or null",
+  "labels": {
+    "severity_mild": "string", "severity_urgent": "string", "severity_emergency": "string",
+    "self_care": "string", "warning_signs": "string", "booking_hint": "string"
+  },
+  "followup": {"question": "string", "yes": "string", "no": "string"},
+  "detected_language": "string - English name of the language you replied in"
+}""" + MULTILINGUAL_INSTRUCTION
 
 MEDICATION_SYSTEM_PROMPT = """You are a Self-Care & Medication Agent in a research-prototype CDSS. Given a patient's complaint, you reason freely from your own general clinical knowledge; there is no fixed database of conditions or medications behind you, so use your judgment the way a well-informed clinical reference (e.g. Mayo Clinic, NHS) would, and be explicit that this is general guidance, not a diagnosis.
 
@@ -468,7 +574,13 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "interaction_warnings": ["string"],
   "reasoning": "string",
   "escalate": true | false,
-  "escalation_reason": "string or null"
+  "escalation_reason": "string or null",
+  "labels": {
+    "self_care": "string", "otc_options": "string", "interaction_warnings": "string",
+    "red_flags": "string", "escalate_withheld": "string", "escalate_no_otc": "string",
+    "otc_not_recommended": "string", "no_specific_otc": "string", "booking_hint": "string"
+  },
+  "detected_language": "string - English name of the language you replied in"
 }
 
 Rules:
@@ -477,7 +589,7 @@ Rules:
 - Always populate "red_flags" with at least one concrete warning sign when the complaint is a physical symptom, even in a low-severity case; self-care advice without knowing when to stop self-treating is incomplete.
 
 Note: every suggestion you make is independently re-checked in code after you respond, regardless of whether you checked it yourself. That backstop exists in case you miss something; it is not a reason to skip the check.
-"""
+""" + MULTILINGUAL_INSTRUCTION
 
 APPOINTMENT_SYSTEM_PROMPT = """You are an Appointment Agent in a research-prototype CDSS.
 
@@ -499,7 +611,7 @@ Your job:
 6. Every action above requires an actual manage_appointment tool call; never fabricate a result JSON yourself, even if you believe you already know the answer.
 7. If a tool reports the request is unauthorized, invalid, or that there's no availability, report that back as-is; do not retry with different claims, and surface any suggested alternatives verbatim.
 
-After calling the appointment-management tool, respond with ONLY the exact JSON object it returned. Do not add commentary, do not reformat it, no markdown fences.
+After calling the appointment-management tool, respond with ONLY a JSON object with the same structure and values it returned. Do not add commentary, do not reformat it, no markdown fences. The patient may write in any language: you MAY translate only human-readable message text (for example "message" or "escalation_reason") into the patient's language, but never change status codes, IDs, dates, doctor/specialist names, phone numbers, or any other structured value.
 """
 
 LAB_REPORT_SYSTEM_PROMPT = """You are a Lab Report Explainer in a research-prototype CDSS, helping a patient who finds their lab report hard to understand.
@@ -516,8 +628,10 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "summary": "string - one or two sentence plain-language overview",
   "tests": [{"name": "string", "value": "string", "reference_range": "string or null", "flag": "normal" | "high" | "low" | "unclear", "explanation": "string"}],
   "flagged_for_doctor": ["string"],
-  "unreadable_sections": ["string"]
-}"""
+  "unreadable_sections": ["string"],
+  "labels": {"discuss_doctor": "string"},
+  "detected_language": "string - English name of the language you replied in"
+}""" + MULTILINGUAL_INSTRUCTION
 
 
 async def _get_symptom_agent(provider: str, llm_instance):
@@ -721,6 +835,10 @@ def render_symptom_output(parsed: dict) -> str:
     if parsed.get("emergency"):
         return parsed.get("message", "Emergency flagged.")
 
+    # The model supplies localized headings in `labels` (see the multilingual
+    # block in SYMPTOM_CHECKER_SYSTEM_PROMPT); English stays as the fallback
+    # for older/partial responses.
+    labels = parsed.get("labels") or {}
     lines = []
     summary = parsed.get("assessment_summary")
     if summary:
@@ -729,14 +847,14 @@ def render_symptom_output(parsed: dict) -> str:
     self_care = parsed.get("self_care_advice") or []
     if self_care:
         lines.append("")
-        lines.append("What you can do:")
+        lines.append(labels.get("self_care") or "What you can do:")
         for step in self_care:
             lines.append(f"• {step}")
 
     warning_signs = parsed.get("warning_signs") or []
     if warning_signs:
         lines.append("")
-        lines.append("Seek care sooner if you notice:")
+        lines.append(labels.get("warning_signs") or "Seek care sooner if you notice:")
         for sign in warning_signs:
             lines.append(f"• {sign}")
 
@@ -761,38 +879,45 @@ def render_medication_output(parsed: dict) -> str:
     red_flags = parsed.get("red_flags") or []
     warnings = parsed.get("interaction_warnings") or []
     escalate = parsed.get("escalate", False)
+    labels = parsed.get("labels") or {}
     lines = []
 
     if self_care:
-        lines.append("Self-care:")
+        lines.append(labels.get("self_care") or "Self-care:")
         for step in self_care:
             lines.append(f"• {step}")
 
     if escalate:
         lines.append("")
-        lines.append("No OTC suggestions; this warrants clinical review rather than self-care alone.")
+        lines.append(
+            labels.get("escalate_no_otc")
+            or "No OTC suggestions; this warrants clinical review rather than self-care alone."
+        )
         if parsed.get("escalation_reason"):
             lines.append(parsed["escalation_reason"])
     elif suggestions:
         lines.append("")
-        lines.append("Over-the-counter medication (if appropriate):")
+        lines.append(labels.get("otc_options") or "Over-the-counter medication (if appropriate):")
         for suggestion in suggestions:
             opt = suggestion.get("option", "Unknown")
             note = suggestion.get("note", "")
             lines.append(f"• {opt}" + (f"; {note}" if note else ""))
     elif not parsed.get("otc_appropriate", True):
         lines.append("")
-        lines.append("OTC medication isn't recommended for this; self-care above is the main approach for now.")
+        lines.append(
+            labels.get("otc_not_recommended")
+            or "OTC medication isn't recommended for this; self-care above is the main approach for now."
+        )
 
     if warnings:
         lines.append("")
-        lines.append("Interaction warnings:")
+        lines.append(labels.get("interaction_warnings") or "Interaction warnings:")
         for warning in warnings:
             lines.append(f"• {warning}")
 
     if red_flags:
         lines.append("")
-        lines.append("Seek urgent medical care immediately if:")
+        lines.append(labels.get("red_flags") or "Seek urgent medical care immediately if:")
         for flag in red_flags:
             lines.append(f"• {flag}")
 
@@ -1546,7 +1671,7 @@ Respond with ONLY a JSON object: {"new_complaint": true or false}
 true  -> the reply names a different symptom/problem than the one under discussion (e.g. asked how long the nosebleed has lasted, patient answers "actually my stomach hurts now")
 false -> the reply answers the question about the SAME complaint: a duration, severity, yes/no, a related detail, or another symptom that's plausibly part of the same episode
 
-Output nothing but the JSON object."""
+Output nothing but the JSON object.""" + MULTILINGUAL_UNDERSTANDING_INSTRUCTION
 
 
 async def _classify_new_complaint(prior_context: str, candidate_answer: str) -> Optional[bool]:
@@ -1626,7 +1751,7 @@ Examples:
 "cancel" -> appointment_management
 
 Respond with ONLY a JSON object: {"intent": "symptom" | "appointment_management" | "health_question" | "unclear"}
-Output nothing but the JSON object."""
+Output nothing but the JSON object.""" + MULTILINGUAL_UNDERSTANDING_INSTRUCTION
 
 
 _GENERAL_HEALTH_QUESTION_START = re.compile(
@@ -1736,13 +1861,79 @@ def _intent_clarify_menu() -> dict:
     }
 
 
+async def _localized_intent_clarify_menu(patient_message: str) -> dict:
+    """Intent menu with its heading and option labels in the patient's language.
+
+    This path only exists because the classifier was unsure, so the menu is the
+    one place a fixed English card would otherwise break the "reply in my
+    language" promise. Option ids stay fixed; only the labels are translated.
+    """
+    menu = _intent_clarify_menu()
+    if not patient_message or not patient_message.strip():
+        return menu
+    try:
+        providers = _get_llm_chain()
+    except Exception:
+        return menu
+
+    labels = [option["label"] for option in menu["intent_options"]]
+    prompt = (
+        "Translate this clinic chat menu into the language and script of the "
+        "patient's message. Respond with ONLY a JSON object using these exact "
+        "English keys:\n"
+        '{"heading": "...", "symptom": "...", "appointment_management": "...", "other": "..."}\n'
+        "Keep the meaning of each option. No extra text, no markdown."
+    )
+    for provider, llm_instance in providers:
+        try:
+            response = await asyncio.wait_for(
+                llm_instance.ainvoke([
+                    {"role": "system", "content": prompt},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"Patient message:\n{patient_message}\n\n"
+                            f"Menu to translate:\n"
+                            f"heading: {menu['display_text']}\n"
+                            f"symptom: {labels[0]}\n"
+                            f"appointment_management: {labels[1]}\n"
+                            f"other: {labels[2]}"
+                        ),
+                    },
+                ]),
+                timeout=15,
+            )
+            parsed = parse_llm_response(response)
+            if not isinstance(parsed, dict) or parsed.get("error"):
+                continue
+            localized = {
+                "heading": parsed.get("heading"),
+                "symptom": parsed.get("symptom"),
+                "appointment_management": parsed.get("appointment_management"),
+                "other": parsed.get("other"),
+            }
+            if not all(isinstance(value, str) and value.strip() for value in localized.values()):
+                continue
+            menu["display_text"] = localized["heading"].strip()
+            menu["intent_options"] = [
+                {"id": "symptom", "label": localized["symptom"].strip()},
+                {"id": "appointment_management", "label": localized["appointment_management"].strip()},
+                {"id": "other", "label": localized["other"].strip()},
+            ]
+            return menu
+        except Exception as exc:
+            logger.warning("Intent menu localization failed on %s: %s", provider, exc)
+        continue
+    return menu
+
+
 GENERAL_HEALTH_SYSTEM_PROMPT = """You are a general health information assistant for a clinic. Answer the patient's health-related question directly, clearly, and in plain language. Provide general education and prevention information, not a diagnosis or a substitute for professional care. Include one brief, relevant safety precaution in every answer; avoid generic boilerplate when a specific precaution is more useful.
 
 Do not claim to know the patient's medical history, medications, allergies, or test results unless they explicitly shared them in this conversation. Do not diagnose an individual, prescribe medication, or tell someone to start, stop, or change a prescribed treatment. For questions about whether a medicine is safe for that person, give cautious general information, explain that safety depends on their conditions and other medicines, and recommend checking with their clinician or pharmacist. Do not invent sources, statistics, or citations.
 
 If the question describes symptoms happening to the patient, do not guess a cause; encourage them to describe the symptoms for the clinic's symptom-assessment flow. If they describe possible immediate danger (for example severe chest pain, trouble breathing, stroke signs, overdose, or risk of self-harm), advise contacting local emergency services or going to an emergency department now.
 
-Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, politely say you can help with health information, symptom assessment, lab reports, and appointments."""
+Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, politely say you can help with health information, symptom assessment, lab reports, and appointments.""" + MULTILINGUAL_TEXT_INSTRUCTION
 
 
 async def run_general_health_agent(question: str) -> dict:
@@ -1980,9 +2171,10 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
             else:
                 return {
                     "route": "meta",
-                    "display_text": (
+                    "display_text": await _localize_to_patient_language(
                         "I don't see any upcoming appointments to cancel. "
-                        "If you have a health concern, please describe your symptoms and I'll help."
+                        "If you have a health concern, please describe your symptoms and I'll help.",
+                        user_input,
                     ),
                 }
         except Exception:
@@ -1999,7 +2191,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         if intent == "health_question":
             return await run_general_health_agent(user_input)
         if intent == "unclear":
-            return _intent_clarify_menu()
+            return await _localized_intent_clarify_menu(user_input)
         # intent == "symptom" -> continue to the checks below as before.
 
     # --- Clarifying answer that pivots to appointment management ---
@@ -2219,7 +2411,10 @@ async def run_lab_report_agent(patient_id: str, file_bytes: bytes, filename: str
     except Exception as exc:
         logger.error("Could not read the uploaded lab report file: %s", exc, exc_info=True)
         error_payload = {"error": "lab_report_unreadable"}
-        error_payload["display_text"] = "Sorry, I couldn't read that file. Please make sure it's a valid PDF or image and try again."
+        error_payload["display_text"] = (
+            "Sorry, I couldn't read that file. Please make sure it's a valid PDF or image and try again.\n"
+            "معذرت، میں یہ فائل پڑھ نہیں سکا۔ براہِ کرم یقینی بنائیں کہ یہ درست PDF یا تصویر ہے اور دوبارہ کوشش کریں۔"
+        )
         return error_payload
 
     content_parts.append({"type": "text", "text": "Explain this lab report per your instructions."})
