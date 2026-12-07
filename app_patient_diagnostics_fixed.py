@@ -7336,13 +7336,117 @@ def web_clinic_booking_page() -> None:
 
 
 def doctor_my_bookings_page() -> None:
-    top_navigation("My Bookings")
+    top_navigation("My Appointments")
 
     if st.button("← Back to Dashboard", key="doctor_bookings_back_dashboard", type="tertiary"):
         st.session_state.active_page = "dashboard"
         st.rerun()
 
+    # Same look as the chatbot cards: white rounded card, soft shadow, blue
+    # actions. Scoped classes so nothing else on the portal is affected.
+    st.markdown(
+        """
+        <style>
+        .appt-card {
+            background: #ffffff;
+            border: 1px solid #dbe4f0;
+            border-radius: 18px;
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+            padding: 18px 20px;
+            margin-bottom: 16px;
+        }
+        .appt-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .appt-name {
+            font-size: 1.08rem;
+            font-weight: 800;
+            color: #0f172a;
+        }
+        .appt-meta {
+            font-size: 0.82rem;
+            color: #64748b;
+            margin-top: 3px;
+        }
+        .appt-pill {
+            display: inline-block;
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .appt-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px 22px;
+            margin-top: 14px;
+        }
+        .appt-label {
+            color: #94a3b8;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .appt-value {
+            color: #0f172a;
+            font-size: 0.88rem;
+            font-weight: 600;
+            margin-top: 1px;
+            word-break: break-word;
+        }
+        .appt-note {
+            background: #eff6ff;
+            border-left: 4px solid #3b82f6;
+            color: #1e3a8a;
+            font-size: 0.85rem;
+            padding: 9px 11px;
+            border-radius: 8px;
+            margin-top: 14px;
+        }
+        .appt-reason {
+            background: #f8fafc;
+            border-left: 4px solid #cbd5e1;
+            color: #334155;
+            font-size: 0.85rem;
+            padding: 9px 11px;
+            border-radius: 8px;
+            margin-top: 10px;
+            white-space: pre-wrap;
+        }
+        .appt-actions {
+            margin-top: 14px;
+        }
+        .appt-blue-btn {
+            display: inline-block;
+            background: #2563eb;
+            color: #ffffff !important;
+            padding: 9px 16px;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-decoration: none !important;
+            transition: background 0.15s ease;
+        }
+        .appt-blue-btn:hover {
+            background: #1d4ed8;
+            color: #ffffff !important;
+        }
+        @media (max-width: 640px) {
+            .appt-card-head { flex-direction: column; }
+            .appt-grid { grid-template-columns: 1fr; }
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
     import html
+    from urllib.parse import quote
 
     user = st.session_state.get("current_user", {}) or {}
     doctor_id = clean_text(user.get("user_id"))
@@ -7398,53 +7502,73 @@ def doctor_my_bookings_page() -> None:
         cnic = clean_text(account.get("cnic_id")) or "N/A"
         email = clean_text(account.get("email")) or "N/A"
 
-        with st.container(border=True):
-            head_cols = st.columns([3, 1.3])
-            with head_cols[0]:
-                st.markdown(
-                    f"<div style='font-weight:800; color:#0f172a;'>{html.escape(patient_name)}</div>"
-                    f"<div style='font-size:0.82rem; color:#475569;'>Patient ID: <b>{html.escape(patient_id or 'N/A')}</b>  ·  Reference: <b>{html.escape(reference)}</b></div>"
-                    f"<div style='font-size:0.82rem; color:#475569;'>Date and time: <b>{html.escape(date_time)}</b>  ·  Mode: {html.escape(mode)}  ·  Status: {html.escape(status)}</div>",
-                    unsafe_allow_html=True,
-                )
-            with head_cols[1]:
-                phone_digits = whatsapp_number(phone)
-                if phone_digits:
-                    wa_msg = (
-                        f"Assalamualaikum! This is IHS regarding your appointment {reference} "
-                        f"on {date_time}. I am your doctor and wanted to confirm your booking."
-                    )
-                    st.link_button(
-                        f"📲 WhatsApp {phone}",
-                        f"https://wa.me/{phone_digits}?text={wa_msg}",
-                        use_container_width=True,
-                    )
-                else:
-                    st.caption("No WhatsApp number on file")
+        status_key = status.casefold()
+        if status_key == "scheduled":
+            pill_bg, pill_fg = "#dcfce7", "#166534"
+        elif status_key in {"waitlisted", "pending"}:
+            pill_bg, pill_fg = "#fef3c7", "#92400e"
+        elif status_key == "completed":
+            pill_bg, pill_fg = "#dbeafe", "#1e40af"
+        else:
+            pill_bg, pill_fg = "#fee2e2", "#991b1b"
 
-            mode_guidance = consultation_mode_guidance(row.get("consultation_mode"))
-            if mode_guidance:
-                st.caption(mode_guidance)
-
-            detail_cols = st.columns([1, 1])
-            with detail_cols[0]:
-                st.markdown(
-                    f"**Contact:** {phone}  \n"
-                    f"**Email:** {email}  \n"
-                    f"**CNIC:** {cnic}"
-                )
-            with detail_cols[1]:
-                st.markdown(
-                    f"**Booked:** {booked_at}  \n"
-                    f"**Duration:** {duration} min"
-                )
-
-            st.markdown(
-                f"<div style='font-size:0.85rem; color:#1f2937; margin-top:6px; background:#f8fafc;\n"
-                f"border-left:4px solid #bfdbfe; padding:8px 10px; border-radius:6px; white-space:pre-wrap;'>"
-                f"<b>Reason:</b> {html.escape(reason)}</div>",
-                unsafe_allow_html=True,
+        phone_digits = whatsapp_number(phone)
+        if phone_digits:
+            wa_msg = (
+                f"Assalamualaikum! This is IHS regarding your appointment {reference} "
+                f"on {date_time}. I am your doctor and wanted to confirm your booking."
             )
+            actions_html = (
+                f"<a class='appt-blue-btn' href='https://wa.me/{phone_digits}"
+                f"?text={quote(wa_msg)}' target='_blank' rel='noopener'>"
+                f"💬 WhatsApp {html.escape(phone)}</a>"
+            )
+        else:
+            actions_html = "<span class='appt-meta'>No WhatsApp number on file</span>"
+
+        mode_guidance = consultation_mode_guidance(row.get("consultation_mode"))
+        guidance_html = (
+            f"<div class='appt-note'>{html.escape(mode_guidance)}</div>"
+            if mode_guidance
+            else ""
+        )
+
+        st.markdown(
+            f"""
+            <div class="appt-card">
+              <div class="appt-card-head">
+                <div>
+                  <div class="appt-name">{html.escape(patient_name)}</div>
+                  <div class="appt-meta">Patient ID <b>{html.escape(patient_id or 'N/A')}</b>
+                    &nbsp;·&nbsp; Reference <b>{html.escape(reference)}</b></div>
+                </div>
+                <span class="appt-pill" style="background:{pill_bg}; color:{pill_fg};">
+                  {html.escape(status)}
+                </span>
+              </div>
+              <div class="appt-grid">
+                <div><div class="appt-label">Date &amp; time</div>
+                  <div class="appt-value">{html.escape(date_time)}</div></div>
+                <div><div class="appt-label">Consultation</div>
+                  <div class="appt-value">{html.escape(mode)}</div></div>
+                <div><div class="appt-label">Contact</div>
+                  <div class="appt-value">{html.escape(phone)}</div></div>
+                <div><div class="appt-label">Email</div>
+                  <div class="appt-value">{html.escape(email)}</div></div>
+                <div><div class="appt-label">CNIC</div>
+                  <div class="appt-value">{html.escape(cnic)}</div></div>
+                <div><div class="appt-label">Duration</div>
+                  <div class="appt-value">{html.escape(duration)} min</div></div>
+                <div><div class="appt-label">Booked</div>
+                  <div class="appt-value">{html.escape(booked_at)}</div></div>
+              </div>
+              {guidance_html}
+              <div class="appt-reason"><b>Reason:</b> {html.escape(reason)}</div>
+              <div class="appt-actions">{actions_html}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
 
 def dashboard_page() -> None:
