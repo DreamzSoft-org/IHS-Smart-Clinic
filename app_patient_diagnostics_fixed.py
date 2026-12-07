@@ -9430,27 +9430,6 @@ def startup_intro_page():
             object-fit: contain !important;
         }
 
-        .logos-left {
-            position: fixed !important;
-            top: 15vh !important;
-            left: 2vw !important;
-            transform: none !important;
-            z-index: 999 !important;
-        }
-
-        .logos-left img {
-            width: 60px !important;
-            height: 60px !important;
-            object-fit: contain !important;
-            margin-bottom: 12px !important;
-            filter: grayscale(100%) !important;
-        }
-
-        .logos-left img.active {
-            filter: grayscale(0%) !important;
-            border: 2px solid #0f172a !important;
-        }
-
         div[data-testid="stImage"] {
             position: fixed !important;
             inset: 0 !important;
@@ -9531,10 +9510,6 @@ def startup_intro_page():
                 height: 56px !important;
             }
 
-            .ihs-startup-logos {
-                display: none !important;
-            }
-
             div[data-testid="stButton"] {
                 right: auto !important;
                 left: 50% !important;
@@ -9565,19 +9540,6 @@ def startup_intro_page():
             "<div class='startup-logo'>" + flip_logo_html(90) + "</div>",
             unsafe_allow_html=True,
         )
-
-    # Logos from the logos folder, displayed on the left side of the home page.
-    logo_files = [
-        "CIT.png",
-        "EZShifa.jpeg",
-        "idc-logo.png",
-        "phc.jpg",
-        "SmarteHealth.jpg",
-    ]
-    logo_html = "<div class='ihs-startup-logos' style='position: fixed; top: 15vh; left: 2vw; z-index: 999; background: rgba(255,255,255,0.92); border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 6px 18px rgba(15,23,42,0.10);'>" + "".join(
-        "<img src='data:" + ("image/jpeg" if f.lower().endswith((".jpg", ".jpeg")) else "image/png") + ";base64," + base64.b64encode(open(str(BASE_DIR / "logos" / f), "rb").read()).decode() + "' alt='" + f + "' style='width:64px; height:64px; object-fit: contain; display: block; margin: 0 auto;'>" for f in logo_files if Path(str(BASE_DIR / "logos" / f)).exists()
-    ) + "</div>"
-    st.markdown(logo_html, unsafe_allow_html=True)
 
     if not STARTUP_SCREEN_1.exists() or not STARTUP_SCREEN_2.exists():
         st.error("Startup images are missing.")
