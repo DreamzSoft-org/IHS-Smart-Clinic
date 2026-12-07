@@ -531,6 +531,7 @@ Your job, in order:
 6. Give warning_signs: 2-4 specific, concrete red-flag symptoms.
 7. Set appointment_recommended true when the complaint genuinely warrants clinical evaluation.
 8. If the conversation has already reached the maximum number of clarifying rounds, do NOT ask another question; commit immediately to your best-effort complete assessment.
+9. Give next_steps: 2-4 short, ordered, concrete actions the patient should take NEXT (for example: monitor for 24-48 hours, book an appointment within a few days, seek emergency care now if a specific warning sign appears). These are the closing section of your answer, so make them practical and specific to this complaint, not generic boilerplate.
 
 Respond with ONLY a valid JSON object (no other text, no markdown fences) matching this schema:
 {
@@ -542,9 +543,10 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "appointment_recommended": true | false,
   "recommended_specialist": "string or null",
   "clarifying_question": "string or null",
+  "next_steps": ["string"],
   "labels": {
     "severity_mild": "string", "severity_urgent": "string", "severity_emergency": "string",
-    "self_care": "string", "warning_signs": "string", "booking_hint": "string"
+    "self_care": "string", "warning_signs": "string", "next_steps": "string", "booking_hint": "string"
   },
   "followup": {"question": "string", "yes": "string", "no": "string"},
   "detected_language": "string - English name of the language you replied in"
@@ -564,6 +566,7 @@ Your job, for every complaint that isn't an emergency:
 3. Call check_medication_conflicts on every named OTC option against this specific patient's record before finalizing it; this checks their actual recorded allergies and current medications, on top of the general contraindications you already reasoned about.
 4. List the red-flag warning signs that mean this patient should seek urgent/emergency care instead of continuing self-care, specific to this complaint (not generic boilerplate).
 5. Set "escalate": true only when the complaint itself warrants clinical review beyond self-care (persistent fever, allergic reaction, pregnancy-related concern, chest symptoms, heavy/prolonged bleeding, recurrent episodes, or anything ambiguous/off-topic); never just because you're unsure of an exact drug name.
+6. Give "next_steps": 2-4 short, ordered, concrete actions the patient should take NEXT (for example: try the self-care steps, what to monitor, when to book or seek care). These close the answer, so keep them practical and specific to this complaint.
 
 Respond with ONLY a valid JSON object (no other text, no markdown fences) matching this schema:
 {
@@ -575,10 +578,11 @@ Respond with ONLY a valid JSON object (no other text, no markdown fences) matchi
   "reasoning": "string",
   "escalate": true | false,
   "escalation_reason": "string or null",
+  "next_steps": ["string"],
   "labels": {
     "self_care": "string", "otc_options": "string", "interaction_warnings": "string",
     "red_flags": "string", "escalate_withheld": "string", "escalate_no_otc": "string",
-    "otc_not_recommended": "string", "no_specific_otc": "string", "booking_hint": "string"
+    "otc_not_recommended": "string", "no_specific_otc": "string", "next_steps": "string", "booking_hint": "string"
   },
   "detected_language": "string - English name of the language you replied in"
 }
@@ -829,6 +833,57 @@ def parse_llm_response(response):
     return parsed
 
 
+def _ensure_next_steps(parsed: dict, appointment_recommended: bool = False, specialist: str = "General Physician") -> dict:
+    """Guarantee the closing "next steps" section the client asked for.
+
+    The model is instructed to supply these in the patient's own language; this
+    is a deterministic English backstop so a clear next action never silently
+    disappears if a smaller model omits the field.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+
+    raw_steps = parsed.get("next_steps")
+    if isinstance(raw_steps, str):
+        raw_steps = [raw_steps]
+    steps = [str(step).strip() for step in (raw_steps or []) if str(step).strip()]
+
+    if not steps:
+        severity = str(parsed.get("severity") or "").lower()
+        if severity == "emergency":
+            steps = ["Seek emergency medical care right now."]
+        elif appointment_recommended or severity == "urgent":
+            steps = [
+                f"Book an appointment with a {specialist} soon (within the next few days).",
+                "Keep following the self-care advice above until you are seen.",
+                "Go to emergency care immediately if your symptoms suddenly get worse.",
+            ]
+        else:
+            steps = [
+                "Follow the self-care advice above and monitor how you feel over the next 24-48 hours.",
+                f"Book an appointment with a {specialist} if things do not improve or get worse.",
+                "Seek urgent medical care right away if any of the warning signs appear.",
+            ]
+
+    parsed["next_steps"] = steps
+    labels = parsed.get("labels")
+    if not isinstance(labels, dict):
+        labels = {}
+    labels.setdefault("next_steps", "Your next steps")
+    parsed["labels"] = labels
+
+    # Keep the plain-text fallback in sync with the structured card so any
+    # caller that shows display_text also ends with the next steps.
+    try:
+        if any(key in parsed for key in ("assessment_summary", "severity", "warning_signs", "self_care_advice")):
+            parsed["display_text"] = render_symptom_output(parsed)
+        elif any(key in parsed for key in ("otc_suggestions", "red_flags", "interaction_warnings", "self_care")):
+            parsed["display_text"] = render_medication_output(parsed)
+    except Exception:
+        pass
+    return parsed
+
+
 def render_symptom_output(parsed: dict) -> str:
     if parsed.get("error"):
         return f"Model error: {parsed['error']}"
@@ -844,6 +899,13 @@ def render_symptom_output(parsed: dict) -> str:
     if summary:
         lines.append(summary)
 
+    warning_signs = parsed.get("warning_signs") or []
+    if warning_signs:
+        lines.append("")
+        lines.append(labels.get("warning_signs") or "Seek care sooner if you notice:")
+        for sign in warning_signs:
+            lines.append(f"• {sign}")
+
     self_care = parsed.get("self_care_advice") or []
     if self_care:
         lines.append("")
@@ -851,12 +913,12 @@ def render_symptom_output(parsed: dict) -> str:
         for step in self_care:
             lines.append(f"• {step}")
 
-    warning_signs = parsed.get("warning_signs") or []
-    if warning_signs:
+    next_steps = parsed.get("next_steps") or []
+    if next_steps:
         lines.append("")
-        lines.append(labels.get("warning_signs") or "Seek care sooner if you notice:")
-        for sign in warning_signs:
-            lines.append(f"• {sign}")
+        lines.append(labels.get("next_steps") or "Your next steps:")
+        for index, step in enumerate(next_steps, start=1):
+            lines.append(f"{index}. {step}")
 
     if not lines:
         lines.append("Thanks for sharing that.")
@@ -882,11 +944,6 @@ def render_medication_output(parsed: dict) -> str:
     labels = parsed.get("labels") or {}
     lines = []
 
-    if self_care:
-        lines.append(labels.get("self_care") or "Self-care:")
-        for step in self_care:
-            lines.append(f"• {step}")
-
     if escalate:
         lines.append("")
         lines.append(
@@ -906,7 +963,7 @@ def render_medication_output(parsed: dict) -> str:
         lines.append("")
         lines.append(
             labels.get("otc_not_recommended")
-            or "OTC medication isn't recommended for this; self-care above is the main approach for now."
+            or "OTC medication isn't recommended for this; the self-care steps below are the main approach for now."
         )
 
     if warnings:
@@ -920,6 +977,19 @@ def render_medication_output(parsed: dict) -> str:
         lines.append(labels.get("red_flags") or "Seek urgent medical care immediately if:")
         for flag in red_flags:
             lines.append(f"• {flag}")
+
+    if self_care:
+        lines.append("")
+        lines.append(labels.get("self_care") or "Self-care:")
+        for step in self_care:
+            lines.append(f"• {step}")
+
+    next_steps = parsed.get("next_steps") or []
+    if next_steps:
+        lines.append("")
+        lines.append(labels.get("next_steps") or "Your next steps:")
+        for index, step in enumerate(next_steps, start=1):
+            lines.append(f"{index}. {step}")
 
     if not lines:
         lines.append("No guidance could be generated.")
@@ -1185,6 +1255,7 @@ async def run_medication_agent(patient_id: str, complaint: str):
                 "I could not generate clear guidance for this complaint."
             )
 
+    _ensure_next_steps(parsed, appointment_recommended=bool(parsed.get("escalate")), specialist="General Physician")
     return build_response_ui("medication", parsed)
 
 
@@ -1933,7 +2004,9 @@ Do not claim to know the patient's medical history, medications, allergies, or t
 
 If the question describes symptoms happening to the patient, do not guess a cause; encourage them to describe the symptoms for the clinic's symptom-assessment flow. If they describe possible immediate danger (for example severe chest pain, trouble breathing, stroke signs, overdose, or risk of self-harm), advise contacting local emergency services or going to an emergency department now.
 
-Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, politely say you can help with health information, symptom assessment, lab reports, and appointments.""" + MULTILINGUAL_TEXT_INSTRUCTION
+Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, politely say you can help with health information, symptom assessment, lab reports, and appointments.
+
+Always finish your answer with a short closing section labelled "Next steps" (translated into the patient's language, like the rest of your answer). It must contain 2-3 practical bullet points that combine self-care for this question and what the patient should do next (for example monitor, when to book a clinician, and which warning sign means seek urgent care). Keep it specific to the question, not generic boilerplate.""" + MULTILINGUAL_TEXT_INSTRUCTION
 
 
 async def run_general_health_agent(question: str) -> dict:
@@ -2231,6 +2304,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         # ask the user if they want medication, then offer appointment.
         if result.get("clarifying_required"):
             result["route"] = "clarify"
+            _ensure_next_steps(result, specialist="General Physician")
             question = result.get("clarifying_question")
             if question:
                 result["display_text"] = (result.get("display_text", "") + "\n\n" + question).strip()
@@ -2243,6 +2317,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         result["route"] = "ask_medication"
         result["offer_appointment"] = True
         result["offer_appointment_specialist"] = specialist
+        _ensure_next_steps(result, appointment_recommended=appointment_recommended, specialist=specialist)
         _clear_visit_context(patient_id)
         return result
 
@@ -2284,6 +2359,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # question. Medication is NOT run yet; it will be offered after resolution.
     if result.get("clarifying_required"):
         result["route"] = "clarify"
+        _ensure_next_steps(result, specialist="General Physician")
         question = result.get("clarifying_question")
         if question:
             result["display_text"] = (result.get("display_text", "") + "\n\n" + question).strip()
@@ -2307,6 +2383,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     result["route"] = "ask_medication"
     result["offer_appointment_specialist"] = specialist
     result["offer_appointment"] = True
+    _ensure_next_steps(result, appointment_recommended=appointment_recommended, specialist=specialist)
 
     # Deterministic backstop: if the patient flagged a prescription renewal
     # or medical note need at check-in, surface it explicitly now so it
