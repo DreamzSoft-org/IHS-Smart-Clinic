@@ -6930,29 +6930,6 @@ def consultation_mode_guidance(value: object) -> str:
     }.get(_consultation_mode_key(value), "")
 
 
-def _parse_appointment_datetime(value: object):
-    """Best-effort parse of the appointment `date` field for sorting."""
-    text = clean_text(value)
-    if not text:
-        return None
-    candidates = [
-        (text, "%Y-%m-%d %H:%M:%S"),
-        (text, "%Y-%m-%d %H:%M"),
-        (text[:16], "%Y-%m-%d %H:%M"),
-        (text, "%d-%m-%Y %H:%M"),
-        (text, "%d/%m/%Y %H:%M"),
-        (text[:10], "%Y-%m-%d"),
-        (text[:10], "%d-%m-%Y"),
-        (text[:10], "%d/%m/%Y"),
-    ]
-    for candidate, fmt in candidates:
-        try:
-            return datetime.strptime(candidate, fmt)
-        except ValueError:
-            continue
-    return None
-
-
 def web_clinic_booking_page() -> None:
     top_navigation("Web Clinic; Book a Doctor")
 
@@ -7470,135 +7447,6 @@ def doctor_my_bookings_page() -> None:
             )
 
 
-def my_appointments_page() -> None:
-    top_navigation("My Appointments")
-
-    if st.button("← Back to Dashboard", key="patient_appointments_back", type="tertiary"):
-        st.session_state.active_page = "dashboard"
-        st.rerun()
-
-    import html
-
-    identity = logged_in_patient_identity()
-    user_id = clean_text(identity.get("user_id"))
-    if not user_id:
-        st.warning("Please sign in to view your appointments.")
-        return
-
-    header_cols = st.columns([3, 1.2])
-    with header_cols[0]:
-        st.markdown("**Your consultations**")
-        st.caption(
-            "Everything you have booked through Web Clinic, including telephonic "
-            "and video consultations."
-        )
-    with header_cols[1]:
-        if st.button(
-            "＋ Book appointment",
-            key="patient_appointments_book",
-            use_container_width=True,
-            type="primary",
-        ):
-            st.session_state.active_page = "web_clinic_booking"
-            st.rerun()
-
-    try:
-        cb_db = _load_chatbot_db()
-        rows = cb_db.get_appointments(
-            patient_id=user_id, active_only=False, force_refresh=True
-        )
-    except Exception as error:
-        st.warning(f"Could not load your appointments right now: {error}")
-        rows = []
-
-    if not rows:
-        st.info("You have no appointments yet. Book a GP or specialist consultation to get started.")
-        return
-
-    now = datetime.now()
-    upcoming: list[dict] = []
-    previous: list[dict] = []
-    for row in rows:
-        status_key = clean_text(row.get("status")).casefold()
-        when = _parse_appointment_datetime(row.get("date"))
-        if status_key in {"cancelled", "completed"} or (when is not None and when < now):
-            previous.append(row)
-        else:
-            upcoming.append(row)
-
-    upcoming.sort(
-        key=lambda item: _parse_appointment_datetime(item.get("date")) or datetime.max
-    )
-    previous.sort(
-        key=lambda item: _parse_appointment_datetime(item.get("date")) or datetime.min,
-        reverse=True,
-    )
-
-    def render_appointment(row: dict) -> None:
-        reference = clean_text(row.get("appointment_id")) or "N/A"
-        doctor = (
-            clean_text(row.get("doctor_name"))
-            or clean_text(row.get("specialist"))
-            or "Doctor to be assigned"
-        )
-        mode_label = clean_text(row.get("consultation_mode")).replace("_", " ").title() or "N/A"
-        date_time = clean_text(row.get("date")) or "N/A"
-        status = clean_text(row.get("status")).title() or "Scheduled"
-        reason = clean_text(row.get("reason")) or "N/A"
-        contact = (
-            clean_text(row.get("contact_phone"))
-            or clean_text((st.session_state.get("current_user", {}) or {}).get("contact_info"))
-            or "N/A"
-        )
-        guidance = consultation_mode_guidance(row.get("consultation_mode"))
-
-        status_key = status.casefold()
-        if status_key == "scheduled":
-            badge_bg, badge_fg = "#dcfce7", "#166534"
-        elif status_key in {"waitlisted", "pending"}:
-            badge_bg, badge_fg = "#fef3c7", "#92400e"
-        else:
-            badge_bg, badge_fg = "#fee2e2", "#991b1b"
-
-        with st.container(border=True):
-            top = st.columns([3, 1.3])
-            with top[0]:
-                st.markdown(
-                    f"<div style='font-weight:800; color:#0f172a;'>{html.escape(doctor)}</div>"
-                    f"<div style='font-size:0.85rem; color:#475569;'>"
-                    f"<b>{html.escape(date_time)}</b> · {html.escape(mode_label)} · "
-                    f"Reference: <b>{html.escape(reference)}</b></div>",
-                    unsafe_allow_html=True,
-                )
-            with top[1]:
-                st.markdown(
-                    f"<div style='text-align:right;'><span style='display:inline-block; "
-                    f"padding:2px 8px; border-radius:6px; font-size:0.75rem; font-weight:700; "
-                    f"background:{badge_bg}; color:{badge_fg};'>{html.escape(status)}</span></div>",
-                    unsafe_allow_html=True,
-                )
-
-            st.markdown(f"**Contact:** {html.escape(contact)}")
-            if guidance:
-                st.caption(guidance)
-            st.markdown(
-                f"<div style='font-size:0.85rem; color:#1f2937; margin-top:6px; "
-                f"background:#f8fafc; border-left:4px solid #bfdbfe; padding:8px 10px; "
-                f"border-radius:6px; white-space:pre-wrap;'>"
-                f"<b>Reason:</b> {html.escape(reason)}</div>",
-                unsafe_allow_html=True,
-            )
-
-    if upcoming:
-        st.markdown("### Upcoming")
-        for row in upcoming:
-            render_appointment(row)
-    if previous:
-        st.markdown("### Past & cancelled")
-        for row in previous:
-            render_appointment(row)
-
-
 def dashboard_page() -> None:
     top_navigation("")
 
@@ -7753,13 +7601,13 @@ def dashboard_page() -> None:
     with third:
         if is_doctor:
             tool_card(
-                "💬",
-                "Clinical Chatbot",
-                "Ask medical questions and get medication guidance here.",
+                "📅",
+                "Appointments",
+                "See all scheduled patient appointments, consultation mode, and reasons.",
                 ready=True,
             )
-            if st.button("Open Clinical Chatbot", key="open_chatbot_doctor", use_container_width=True):
-                st.session_state.active_page = "clinical_chatbot"
+            if st.button("Open Appointments", key="open_doctor_appointments", use_container_width=True):
+                st.session_state.active_page = "doctor_my_bookings"
                 st.rerun()
         else:
             tool_card(
@@ -7842,32 +7690,6 @@ def dashboard_page() -> None:
         else:
             service_pay_button("appointment_booking")
 
-    def render_my_bookings_card() -> None:
-        tool_card(
-            "📅",
-            "My Bookings",
-            "See all your scheduled appointments and patient reasons.",
-            ready=True,
-        )
-        if st.button("Open My Bookings", key="open_my_bookings", use_container_width=True):
-            st.session_state.active_page = "doctor_my_bookings"
-            st.rerun()
-
-    def render_patient_appointments_card() -> None:
-        tool_card(
-            "🗓️",
-            "My Appointments",
-            "See your telephonic, video, WhatsApp and in-clinic consultations, with date, doctor and status.",
-            ready=True,
-        )
-        if st.button(
-            "Open My Appointments",
-            key="open_patient_appointments",
-            use_container_width=True,
-        ):
-            st.session_state.active_page = "my_appointments"
-            st.rerun()
-
     # Full Diagnostics Scan is available to both Patient and Doctor accounts.
     # Search Patient remains doctor-only.
     if is_doctor:
@@ -7875,7 +7697,6 @@ def dashboard_page() -> None:
             render_breast_cancer_card,
             render_user_dashboard_card,
             render_agentic_diagnostic_card,
-            render_my_bookings_card,
         ]
     else:
         remaining_cards = [
@@ -7883,7 +7704,6 @@ def dashboard_page() -> None:
             render_user_dashboard_card,
             render_agentic_diagnostic_card,
             render_book_clinic_card,
-            render_patient_appointments_card,
         ]
     if is_doctor:
         remaining_cards.append(render_search_patient_card)
@@ -9631,7 +9451,5 @@ elif st.session_state.active_page == "web_clinic_booking":
     web_clinic_booking_page()
 elif st.session_state.active_page == "doctor_my_bookings":
     doctor_my_bookings_page()
-elif st.session_state.active_page == "my_appointments":
-    my_appointments_page()
 else:
     dashboard_page()
