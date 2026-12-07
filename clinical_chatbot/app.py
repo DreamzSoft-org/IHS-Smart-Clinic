@@ -252,6 +252,9 @@ class ChatRequest(BaseModel):
     # ("symptom" / "appointment_management" / "other"); not a new message
     # the patient typed. See run_patient_symptom_flow's forced_intent param.
     forced_intent: Optional[str] = None
+    # Language explicitly selected in the chatbot UI. "auto"/None keeps the
+    # existing behaviour of replying in the language the patient wrote in.
+    preferred_language: Optional[str] = None
 
 
 _chat_inflight: dict[tuple, asyncio.Task] = {}
@@ -276,6 +279,7 @@ async def _process_chat_once(request: ChatRequest, session_id: str) -> dict:
         request.clarifying_answer, request.clarify_round,
         session_history=history,
         forced_intent=request.forced_intent,
+        preferred_language=request.preferred_language,
     )
     display_text = res.get("display_text")
     if display_text:
@@ -324,10 +328,14 @@ async def handle_chat(request: ChatRequest):
 # --- LAB REPORT UPLOAD --------------------------------------------------------
 
 @app.post("/agent/lab-report")
-async def handle_lab_report(patient_id: str = Form(...), file: UploadFile = File(...)):
+async def handle_lab_report(
+    patient_id: str = Form(...),
+    file: UploadFile = File(...),
+    preferred_language: Optional[str] = Form(None),
+):
     try:
         file_bytes = await file.read()
-        res = await run_lab_report_agent(patient_id, file_bytes, file.filename or "", file.content_type or "")
+        res = await run_lab_report_agent(patient_id, file_bytes, file.filename or "", file.content_type or "", preferred_language)
         return {"agent": "Lab Report", "output": res}
     except Exception as e:
         raise _safe_error("Sorry, I couldn't process that lab report right now. Please try again in a moment.", e)
@@ -339,12 +347,13 @@ async def handle_lab_report(patient_id: str = Form(...), file: UploadFile = File
 class MedicationRequest(BaseModel):
     patient_id: str
     complaint: str
+    preferred_language: Optional[str] = None
 
 
 @app.post("/agent/medication")
 async def handle_medication(request: MedicationRequest):
     try:
-        res = await run_medication_agent(request.patient_id, request.complaint)
+        res = await run_medication_agent(request.patient_id, request.complaint, request.preferred_language)
         return {"agent": "Medication", "output": res}
     except Exception as e:
         raise _safe_error("Sorry, I'm having trouble reaching the AI service right now. Please try again in a moment.", e)
@@ -355,6 +364,7 @@ class MedicationThenAppointmentRequest(BaseModel):
     complaint: str
     specialist: str = "General Physician"
     session_id: Optional[str] = None
+    preferred_language: Optional[str] = None
 
 
 @app.post("/agent/medication-then-appointment")
@@ -367,7 +377,7 @@ async def handle_medication_then_appointment(request: MedicationThenAppointmentR
         session_id = sessions.create_session(request.patient_id)
     try:
         res = await run_patient_medication_then_appointment(
-            request.patient_id, request.complaint, request.specialist
+            request.patient_id, request.complaint, request.specialist, request.preferred_language
         )
         return {"agent": "orchestrator", "output": res, "session_id": session_id}
     except Exception as e:

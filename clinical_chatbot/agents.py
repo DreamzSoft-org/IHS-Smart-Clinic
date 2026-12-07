@@ -208,11 +208,13 @@ def _response_text(response) -> str:
     return str(content or "")
 
 
-async def _localize_to_patient_language(text: str, patient_message: str) -> str:
+async def _localize_to_patient_language(text: str, patient_message: str, target_language: Optional[str] = None) -> str:
     """Translate a fixed patient-facing string into the patient's language.
 
-    Best-effort: returns the original text if every provider fails, so callers
-    can always render something.
+    If `target_language` is set (the UI's language selector), that language
+    wins over the language of the patient's message. Best-effort: returns the
+    original text if every provider fails, so callers can always render
+    something.
     """
     if not text or not patient_message or not patient_message.strip():
         return text
@@ -221,6 +223,7 @@ async def _localize_to_patient_language(text: str, patient_message: str) -> str:
     except Exception as exc:
         logger.warning("Could not initialize an LLM to localize a fixed message: %s", exc)
         return text
+    target_instruction = _preferred_language_instruction(target_language)
     for provider, llm_instance in providers:
         try:
             response = await asyncio.wait_for(
@@ -231,6 +234,7 @@ async def _localize_to_patient_language(text: str, patient_message: str) -> str:
                         "content": (
                             f"Patient message:\n{patient_message}\n\n"
                             f"Message to translate:\n{text}"
+                            f"{target_instruction}"
                         ),
                     },
                 ]),
@@ -504,6 +508,46 @@ MULTILINGUAL BEHAVIOUR: The patient may write in ANY language or script. Detect 
 MULTILINGUAL_UNDERSTANDING_INSTRUCTION = """
 
 The patient's message may be written in any language or script. Understand it correctly regardless of language, and keep your JSON output keys and fixed values in English exactly as specified."""
+
+# The chatbot UI lets the patient pick an explicit reply language. When they
+# do, that choice must beat the automatic "reply in whatever language they
+# typed" behaviour, so every agent gets this extra instruction.
+_PREFERRED_LANGUAGE_LABELS = {
+    "english": ("English", "English"),
+    "urdu": ("Urdu", "Urdu script (اردو)"),
+    "roman urdu": ("Roman Urdu", "Roman Urdu (Urdu written with Latin/English letters)"),
+    "romanurdu": ("Roman Urdu", "Roman Urdu (Urdu written with Latin/English letters)"),
+    "hindi": ("Hindi", "Hindi in Devanagari script"),
+    "arabic": ("Arabic", "Arabic script"),
+    "pashto": ("Pashto", "Pashto script"),
+    "sindhi": ("Sindhi", "Sindhi script"),
+    "punjabi": ("Punjabi", "Punjabi in Shahmukhi script"),
+    "bengali": ("Bengali", "Bengali script"),
+    "spanish": ("Spanish", "Spanish"),
+    "french": ("French", "French"),
+    "turkish": ("Turkish", "Turkish"),
+}
+
+
+def _preferred_language_instruction(preferred_language: Optional[str]) -> str:
+    """Return the prompt add-on that forces a patient-selected reply language.
+
+    Returns an empty string for "auto"/unset, preserving the existing
+    detect-from-the-patient's-message behaviour.
+    """
+    value = str(preferred_language or "").strip()
+    if not value or value.lower() in {"auto", "automatic", "detect", "default", "patient", "patient's language"}:
+        return ""
+    key = " ".join(value.lower().replace("_", " ").replace("-", " ").split())
+    label, script = _PREFERRED_LANGUAGE_LABELS.get(key, (value, value))
+    return (
+        "\n\nSELECTED REPLY LANGUAGE (highest priority; always obey this): "
+        f"The patient explicitly selected {label}. Write EVERY patient-facing text value in {script}, "
+        "even when the patient's own message is written in a different language or script. "
+        "Never switch to the language of the patient's message when it differs from the selected language. "
+        "Translate any labels/followup headings too; keep JSON keys and fixed enum values in English."
+    )
+
 
 SYMPTOM_CHECKER_SYSTEM_PROMPT = """You are a Symptom Checker agent in a research-prototype CDSS. You behave like an experienced nurse triage line, NOT a diagnosis bot; you are NOT a licensed clinician and must never present output as, or imply, a diagnosis.
 
@@ -1098,7 +1142,7 @@ def _visit_context_line(patient_id: str) -> str:
 
 # --- AGENT RUNNERS ---
 
-async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answer: Optional[str] = None, clarify_round: int = 0):
+async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answer: Optional[str] = None, clarify_round: int = 0, preferred_language: Optional[str] = None):
     combined_text = user_input if not clarifying_answer else f"{user_input}\n{clarifying_answer}"
     emergency_check = check_emergency(combined_text)
     if emergency_check.get("emergency"):
@@ -1112,6 +1156,7 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
         f"\nClarifying rounds so far this conversation: {clarify_round} "
         f"(maximum allowed: {MAX_CLARIFY_ROUNDS}; you MUST NOT ask another clarifying question once this maximum is reached)."
     )
+    user_message += _preferred_language_instruction(preferred_language)
 
     try:
         parsed, provider_used = await _run_with_fallback(_get_symptom_agent, user_message)
@@ -1201,7 +1246,7 @@ async def run_symptom_checker(patient_id: str, user_input: str, clarifying_answe
     return build_response_ui("symptom", parsed)
 
 
-async def run_medication_agent(patient_id: str, complaint: str):
+async def run_medication_agent(patient_id: str, complaint: str, preferred_language: Optional[str] = None):
     emergency_check = check_emergency(complaint)
     if emergency_check.get("emergency"):
         medication_emergency = {
@@ -1213,6 +1258,7 @@ async def run_medication_agent(patient_id: str, complaint: str):
         return build_response_ui("medication", medication_emergency)
 
     user_message = f"{_visit_context_line(patient_id)}Patient ID: {patient_id}\nRequester patient ID (self): {patient_id}\nComplaint: {complaint}"
+    user_message += _preferred_language_instruction(preferred_language)
 
     try:
         parsed, provider_used = await _run_with_fallback(_get_medication_agent, user_message)
@@ -1309,6 +1355,7 @@ async def run_appointment_agent(
     appointment_id: Optional[str] = None, requester_patient_id: Optional[str] = None,
     updates: Optional[dict] = None, reason: Optional[str] = None,
     consultation_mode: Optional[str] = None, contact_phone: Optional[str] = None,
+    preferred_language: Optional[str] = None,
 ):
     # Keep the doctor/specialist selected by the patient. The appointment
     # picker can send a registered doctor name, and the database layer knows
@@ -1334,6 +1381,7 @@ async def run_appointment_agent(
         f"straight through to manage_appointment as contact_phone so the patient can actually be reached): {contact_phone}\n"
         f"Updates (only relevant for action='update'): {updates}"
     )
+    user_message += _preferred_language_instruction(preferred_language)
     try:
         parsed, provider_used = await _run_with_fallback(_get_appointment_agent, user_message)
         parsed["_llm_provider_used"] = provider_used
@@ -1932,12 +1980,14 @@ def _intent_clarify_menu() -> dict:
     }
 
 
-async def _localized_intent_clarify_menu(patient_message: str) -> dict:
+async def _localized_intent_clarify_menu(patient_message: str, preferred_language: Optional[str] = None) -> dict:
     """Intent menu with its heading and option labels in the patient's language.
 
     This path only exists because the classifier was unsure, so the menu is the
     one place a fixed English card would otherwise break the "reply in my
     language" promise. Option ids stay fixed; only the labels are translated.
+    An explicit language selected in the UI takes priority over the language of
+    the patient's message.
     """
     menu = _intent_clarify_menu()
     if not patient_message or not patient_message.strip():
@@ -1954,6 +2004,7 @@ async def _localized_intent_clarify_menu(patient_message: str) -> dict:
         "English keys:\n"
         '{"heading": "...", "symptom": "...", "appointment_management": "...", "other": "..."}\n'
         "Keep the meaning of each option. No extra text, no markdown."
+        + _preferred_language_instruction(preferred_language)
     )
     for provider, llm_instance in providers:
         try:
@@ -2009,11 +2060,11 @@ Keep the answer relevant to the question. If it is ambiguous, ask one brief foll
 Always finish your answer with a short closing section labelled "Next steps" (translated into the patient's language, like the rest of your answer). It must contain 2-3 practical bullet points that combine self-care for this question and what the patient should do next (for example monitor, when to book a clinician, and which warning sign means seek urgent care). Keep it specific to the question, not generic boilerplate.""" + MULTILINGUAL_TEXT_INSTRUCTION
 
 
-async def run_general_health_agent(question: str) -> dict:
+async def run_general_health_agent(question: str, preferred_language: Optional[str] = None) -> dict:
     """Answer general health questions without invoking symptom or appointment tools."""
     messages = [
         {"role": "system", "content": GENERAL_HEALTH_SYSTEM_PROMPT},
-        {"role": "user", "content": question.strip()},
+        {"role": "user", "content": question.strip() + _preferred_language_instruction(preferred_language)},
     ]
 
     failures = []
@@ -2187,7 +2238,20 @@ async def run_appointment_direct(
     return build_response_ui("appointment", result)
 
 
-async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_answer: Optional[str] = None, clarify_round: int = 0, session_history: Optional[list] = None, forced_intent: Optional[str] = None) -> dict:
+async def _localized_appointment_management_redirect(
+    patient_id: str, patient_message: str, preferred_language: Optional[str] = None
+) -> dict:
+    """_appointment_management_redirect with its fixed English text translated
+    when the UI language selector asks for a specific language."""
+    result = _appointment_management_redirect(patient_id)
+    if preferred_language:
+        result["display_text"] = await _localize_to_patient_language(
+            result.get("display_text", ""), patient_message or "appointment", preferred_language
+        )
+    return result
+
+
+async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_answer: Optional[str] = None, clarify_round: int = 0, session_history: Optional[list] = None, forced_intent: Optional[str] = None, preferred_language: Optional[str] = None) -> dict:
     """
     Symptoms -> assessment -> (optionally) ask user if they want medication
     recommendations -> medication guidance -> offer appointment.
@@ -2207,16 +2271,21 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     question follows the selected symptom, appointment, or general-health path.
     """
     if forced_intent == "appointment_management":
-        return _appointment_management_redirect(patient_id)
+        return await _localized_appointment_management_redirect(patient_id, user_input, preferred_language)
     if forced_intent == "other":
-        return await run_general_health_agent(user_input)
+        return await run_general_health_agent(user_input, preferred_language)
     # forced_intent == "symptom" (or None) falls through to the normal flow below.
 
     # --- Meta-question intercept: "what are my symptoms / what did I tell you"
     # must NEVER reach the symptom checker; it has no session history and
     # will hallucinate symptoms it never heard. Answer from the history instead.
     if clarify_round == 0 and clarifying_answer is None and _looks_like_meta_question(user_input):
-        return _meta_question_response(session_history or [])
+        meta = _meta_question_response(session_history or [])
+        if preferred_language:
+            meta["display_text"] = await _localize_to_patient_language(
+                meta.get("display_text", ""), user_input, preferred_language
+            )
+        return meta
 
     # --- Chitchat intercept: greetings, thanks, acknowledgements, compliments,
     # non-medical small-talk ("what a lovely day") must not reach the symptom
@@ -2226,7 +2295,10 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     if clarify_round == 0 and clarifying_answer is None:
         chitchat_category = _chitchat_category(user_input)
         if chitchat_category:
-            return {"route": "meta", "display_text": _chitchat_reply(chitchat_category)}
+            reply = _chitchat_reply(chitchat_category)
+            if preferred_language:
+                reply = await _localize_to_patient_language(reply, user_input, preferred_language)
+            return {"route": "meta", "display_text": reply}
 
     # --- NEW: Standalone "cancel" check ---
     # If the user says just "cancel" (with optional punctuation/spaces) and has
@@ -2240,7 +2312,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
             upcoming = db.get_appointments(patient_id=patient_id, active_only=True)
             future = [a for a in upcoming if _appointment_is_upcoming(a)]
             if future:
-                return _appointment_management_redirect(patient_id)
+                return await _localized_appointment_management_redirect(patient_id, user_input, preferred_language)
             else:
                 return {
                     "route": "meta",
@@ -2248,6 +2320,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
                         "I don't see any upcoming appointments to cancel. "
                         "If you have a health concern, please describe your symptoms and I'll help.",
                         user_input,
+                        preferred_language,
                     ),
                 }
         except Exception:
@@ -2260,11 +2333,11 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     if clarify_round == 0 and clarifying_answer is None and forced_intent is None:
         intent = await _resolve_intent(user_input)
         if intent == "appointment_management":
-            return _appointment_management_redirect(patient_id)
+            return await _localized_appointment_management_redirect(patient_id, user_input, preferred_language)
         if intent == "health_question":
-            return await run_general_health_agent(user_input)
+            return await run_general_health_agent(user_input, preferred_language)
         if intent == "unclear":
-            return await _localized_intent_clarify_menu(user_input)
+            return await _localized_intent_clarify_menu(user_input, preferred_language)
         # intent == "symptom" -> continue to the checks below as before.
 
     # --- Clarifying answer that pivots to appointment management ---
@@ -2278,9 +2351,9 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
         pivot_intent = await _resolve_intent(clarifying_answer)
         if pivot_intent == "appointment_management":
             _clear_visit_context(patient_id)
-            return _appointment_management_redirect(patient_id)
+            return await _localized_appointment_management_redirect(patient_id, clarifying_answer, preferred_language)
         if pivot_intent == "health_question":
-            return await run_general_health_agent(clarifying_answer)
+            return await run_general_health_agent(clarifying_answer, preferred_language)
 
     # --- Additive-symptom check: if the patient is clearly adding to prior
     # symptoms ("along with previous symptoms, I also feel fever"), treat it
@@ -2290,7 +2363,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     if clarify_round > 0 and clarifying_answer and _looks_like_additive_symptom(clarifying_answer):
         # Merge the new symptom into the existing context; NOT a topic switch.
         combined_complaint = f"{user_input}\n{clarifying_answer}"
-        result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
+        result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round, preferred_language)
         result.setdefault("route", None)
         if result.get("emergency"):
             result["route"] = "emergency"
@@ -2326,7 +2399,7 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # question; gracefully end/suspend the old chain and start a new one.
     if clarify_round > 0 and clarifying_answer and await _looks_like_new_complaint(user_input, clarifying_answer):
         _clear_visit_context(patient_id)
-        fresh_result = await run_patient_symptom_flow(patient_id, clarifying_answer, None, 0, session_history)
+        fresh_result = await run_patient_symptom_flow(patient_id, clarifying_answer, None, 0, session_history, preferred_language=preferred_language)
         fresh_result["_topic_switched"] = True
         return fresh_result
 
@@ -2338,14 +2411,14 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # Cheap, deterministic, non-LLM keyword scan; checked here BEFORE
     # spending any LLM calls, so a genuine emergency short-circuits fast.
     if check_emergency(combined_complaint).get("emergency"):
-        result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
+        result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round, preferred_language)
         result["route"] = "emergency"
         _clear_visit_context(patient_id)
         return result
 
     # Run symptom checker first. Medication is now gated behind a user
     # confirmation step; we don't run it automatically anymore.
-    result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round)
+    result = await run_symptom_checker(patient_id, user_input, clarifying_answer, clarify_round, preferred_language)
     result.setdefault("route", None)
 
     if result.get("emergency"):
@@ -2410,13 +2483,13 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     return result
 
 
-async def run_patient_medication_then_appointment(patient_id: str, complaint: str, specialist: str) -> dict:
+async def run_patient_medication_then_appointment(patient_id: str, complaint: str, specialist: str, preferred_language: Optional[str] = None) -> dict:
     """
     Called after the user explicitly says yes to medication recommendations.
     Runs the medication agent on the complaint, then returns a result
     with route='self_care' so the frontend can show medication + appointment offer.
     """
-    medication_result = await run_medication_agent(patient_id, complaint)
+    medication_result = await run_medication_agent(patient_id, complaint, preferred_language)
     return {
         "route": "self_care",
         "self_care_result": medication_result,
@@ -2471,7 +2544,7 @@ def _image_to_content_parts(file_bytes: bytes, mime_type: str) -> list:
     return [{"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{b64}"}}]
 
 
-async def run_lab_report_agent(patient_id: str, file_bytes: bytes, filename: str, mime_type: str) -> dict:
+async def run_lab_report_agent(patient_id: str, file_bytes: bytes, filename: str, mime_type: str, preferred_language: Optional[str] = None) -> dict:
     llm = _build_vision_llm()
     if llm is None:
         error_payload = {
@@ -2494,7 +2567,7 @@ async def run_lab_report_agent(patient_id: str, file_bytes: bytes, filename: str
         )
         return error_payload
 
-    content_parts.append({"type": "text", "text": "Explain this lab report per your instructions."})
+    content_parts.append({"type": "text", "text": "Explain this lab report per your instructions." + _preferred_language_instruction(preferred_language)})
     message = HumanMessage(content=content_parts)
 
     try:

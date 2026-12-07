@@ -263,6 +263,29 @@
         </div>
       </div>
       <div class="flex items-center gap-3 text-sm">
+        <!-- Reply language for the assistant. "Auto" keeps the old behaviour
+             (reply in whatever language the patient writes in); picking one
+             forces every agent answer into that language. -->
+        <label class="flex items-center gap-1.5 text-xs" style="color:var(--ink-soft);" title="Language the assistant replies in">
+          <i class="fa-solid fa-language"></i>
+          <select id="langSelect" onchange="onLanguageChange(this.value)"
+            class="rounded-lg border px-2 py-1 text-xs"
+            style="border-color:var(--line); background:#fff; color:var(--ink);">
+            <option value="auto">Auto (my language)</option>
+            <option value="english">English</option>
+            <option value="urdu">اردو (Urdu)</option>
+            <option value="roman urdu">Roman Urdu</option>
+            <option value="hindi">हिन्दी (Hindi)</option>
+            <option value="arabic">العربية (Arabic)</option>
+            <option value="pashto">پښتو (Pashto)</option>
+            <option value="sindhi">سنڌي (Sindhi)</option>
+            <option value="punjabi">پنجابی (Punjabi)</option>
+            <option value="bengali">বাংলা (Bengali)</option>
+            <option value="spanish">Español</option>
+            <option value="french">Français</option>
+            <option value="turkish">Türkçe</option>
+          </select>
+        </label>
         <!-- Doctor-only tab switcher: hidden entirely for patients -->
         <div id="doctorTabs" class="hidden items-center gap-1 rounded-lg p-1" style="background:var(--surface-alt);">
           <button id="tabChatBtn" onclick="switchDoctorView('chat')"
@@ -406,6 +429,16 @@
     let intakeAnswers = {};
     let intakeStage = 'profile';
     let lastRoute = null;
+    // Reply language picked in the header. Persisted so it survives reloads;
+    // 'auto' (the default) keeps replying in the patient's own language.
+    let REPLY_LANG = localStorage.getItem('cdss_reply_lang') || 'auto';
+    function preferredLanguage() {
+      return REPLY_LANG && REPLY_LANG !== 'auto' ? REPLY_LANG : undefined;
+    }
+    function onLanguageChange(value) {
+      REPLY_LANG = value;
+      localStorage.setItem('cdss_reply_lang', value);
+    }
     // Guards against duplicate concurrent sends (e.g. mashing Enter, or a slow
     // network causing the person to hit send again before the first reply
     // lands); without this, two in-flight /agent/chat calls can each produce
@@ -493,6 +526,10 @@
       // slow/failed Sheets request looked like a blank page for minutes.
       const mainScreen = document.getElementById('screen-main');
       if (mainScreen) mainScreen.classList.remove('hidden');
+
+      // Restore the previously selected reply language.
+      const langSelect = document.getElementById('langSelect');
+      if (langSelect) langSelect.value = REPLY_LANG;
 
       // Guard against a stale iframe/browser cache or an old FastAPI process.
       // If this page and the backend are from different builds, fail visibly
@@ -952,7 +989,7 @@
         try {
           const res = await fetchWithTimeout(`${API_BASE}/agent/chat`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ patient_id: PATIENT.patient_id, message: reason, session_id: SESSION_ID || undefined })
+            body: JSON.stringify({ patient_id: PATIENT.patient_id, message: reason, session_id: SESSION_ID || undefined, preferred_language: preferredLanguage() })
           });
           hideTyping();
           handleChatResponse(await res.json(), reason, 0, reason);
@@ -1561,6 +1598,7 @@
             clarify_round: Number.isInteger(priorRound) ? priorRound : 0,
             session_id: SESSION_ID || undefined,
             forced_intent: choice,
+            preferred_language: preferredLanguage(),
           })
         });
         hideTyping();
@@ -1807,6 +1845,7 @@
             complaint,
             specialist: specialist || 'General Physician',
             session_id: SESSION_ID || undefined,
+            preferred_language: preferredLanguage(),
           })
         });
         const data = await res.json();
@@ -1865,6 +1904,7 @@
               patient_id: PATIENT.patient_id, message: lastRoute.accumulated,
               clarifying_answer: text, clarify_round: lastRoute.round,
               session_id: SESSION_ID || undefined,
+              preferred_language: preferredLanguage(),
             })
           });
           hideTyping();
@@ -1881,7 +1921,7 @@
 
         const res = await fetchWithTimeout(`${API_BASE}/agent/chat`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ patient_id: PATIENT.patient_id, message: text, clarify_round: 0, session_id: SESSION_ID || undefined })
+          body: JSON.stringify({ patient_id: PATIENT.patient_id, message: text, clarify_round: 0, session_id: SESSION_ID || undefined, preferred_language: preferredLanguage() })
         });
         hideTyping();
         handleChatResponse(await res.json(), text, 0, text);
@@ -2024,6 +2064,7 @@
       // my report suggest?" question can't see it (server creates/returns
       // one either way if we don't have one yet).
       if (SESSION_ID) formData.append('session_id', SESSION_ID);
+      if (preferredLanguage()) formData.append('preferred_language', preferredLanguage());
       showTyping();
       try {
         const res = await fetchWithTimeout(`${API_BASE}/agent/lab-report`, { method: 'POST', body: formData });
