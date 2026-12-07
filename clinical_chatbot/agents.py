@@ -88,7 +88,10 @@ LLM_FALLBACK_ORDER = [
 # Kept modest so free/on-demand provider tiers (Groq OTPM, OpenRouter balance
 # remnants) accept every request instead of returning hard rejections. Bumped
 # slightly for the multilingual `labels`/`followup` objects.
-_LLM_MAX_OUTPUT_TOKENS = 1200
+# 900 stays under Groq's free-tier 1000 output-tokens/minute cap and the
+# ~950-token OpenRouter free balance; at 1200 both rejected EVERY request
+# (429 / 402), so the chat silently fell back to canned replies.
+_LLM_MAX_OUTPUT_TOKENS = int(os.environ.get("LLM_MAX_OUTPUT_TOKENS") or 900)
 
 
 def _normalize_ollama_base_url(url: str) -> str:
@@ -128,7 +131,7 @@ def _build_llm(provider: str):
         if not key:
             return None
         return ChatOpenAI(
-            model=os.environ.get("CEREBRAS_MODEL", "llama-3.3-70b"),
+            model=os.environ.get("CEREBRAS_MODEL") or "qwen-3.8-27b",
             api_key=key,
             base_url="https://api.cerebras.ai/v1",
             temperature=0,
@@ -155,7 +158,8 @@ def _build_llm(provider: str):
         if not key:
             return None
         return ChatGoogleGenerativeAI(
-            model=os.environ.get("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+            # gemini-2.0-flash has been retired (404); fall back to a current model.
+            model=(os.environ.get("GEMINI_MODEL") or "gemini-3.1-flash-lite").replace("gemini-2.0-flash", "gemini-3.1-flash-lite"),
             google_api_key=key,
             temperature=0,
             max_output_tokens=_LLM_MAX_OUTPUT_TOKENS,
@@ -216,7 +220,11 @@ async def _localize_to_patient_language(text: str, patient_message: str, target_
     original text if every provider fails, so callers can always render
     something.
     """
-    if not text or not patient_message or not patient_message.strip():
+    if not text:
+        return text
+    # Every fixed string in this module is written in English, which is also
+    # the site's default language, so there is nothing to translate.
+    if normalize_language(target_language) == DEFAULT_LANGUAGE:
         return text
     try:
         providers = _get_llm_chain()
@@ -247,6 +255,97 @@ async def _localize_to_patient_language(text: str, patient_message: str, target_
             logger.warning("Localization failed on %s: %s", provider, exc)
         continue
     return text
+
+
+# --- UI TRANSLATION (intake popup + fixed chat strings) -----------------------
+# The chatbot UI is written in English. When the patient picks another
+# language in the first popup, the fixed UI texts (intake questions, options,
+# buttons) are translated once per language and cached for the process.
+_UI_TRANSLATION_CACHE: dict[tuple[str, str, str], str] = {}
+
+_UI_TRANSLATE_SYSTEM_PROMPT = """You translate the user-interface texts of a clinic chat app used by patients in Pakistan.
+You receive a JSON object of {key: English text}. Return ONLY a JSON object with exactly the same keys, each value translated.
+Rules: natural, simple, polite wording a patient would understand; keep placeholders like {name} or {what} unchanged;
+keep numbers, drug names and the words "AI", "IHS", "Sehat" unchanged; no extra keys, no commentary, no markdown."""
+
+
+async def translate_ui_strings(strings: dict, preferred_language: Optional[str]) -> dict:
+    """Translate {key: English text} into the selected language.
+
+    Missing/failed keys keep their English text, so the UI always renders.
+    """
+    language = normalize_language(preferred_language)
+    clean = {str(k): str(v) for k, v in (strings or {}).items() if isinstance(v, str) and v.strip()}
+    if language == DEFAULT_LANGUAGE or not clean:
+        return dict(clean)
+
+    result = {}
+    pending = {}
+    for key, text in clean.items():
+        cached = _UI_TRANSLATION_CACHE.get((language, key, text))
+        if cached:
+            result[key] = cached
+        else:
+            pending[key] = text
+    if not pending:
+        return result
+
+    try:
+        providers = _get_llm_chain()
+    except Exception as exc:
+        logger.warning("UI translation unavailable: %s", exc)
+        providers = []
+    keys = list(pending)
+    # Small batches keep each request well inside provider output limits.
+    for start in range(0, len(keys), 25):
+        batch = {k: pending[k] for k in keys[start:start + 25]}
+        for provider, llm_instance in providers:
+            try:
+                response = await asyncio.wait_for(
+                    llm_instance.ainvoke([
+                        {"role": "system", "content": _UI_TRANSLATE_SYSTEM_PROMPT + _preferred_language_instruction(language)},
+                        {"role": "user", "content": json.dumps(batch, ensure_ascii=False)},
+                    ]),
+                    timeout=30,
+                )
+                parsed = parse_llm_response(response)
+                if not isinstance(parsed, dict) or parsed.get("error"):
+                    continue
+                for key, text in batch.items():
+                    value = parsed.get(key)
+                    if isinstance(value, str) and value.strip():
+                        _UI_TRANSLATION_CACHE[(language, key, text)] = value.strip()
+                break
+            except Exception as exc:
+                logger.warning("UI translation failed on %s: %s", provider, exc)
+    for key, text in pending.items():
+        result[key] = _UI_TRANSLATION_CACHE.get((language, key, text), text)
+    return result
+
+
+async def localize_intake_questions(questions: list, preferred_language: Optional[str]) -> list:
+    """Add display-only translated text to intake questions.
+
+    `question` / `options` stay English because the gating logic (depends_on
+    "Yes") and the stored answers rely on them; the UI shows
+    `question_display` / `options_display` instead.
+    """
+    strings = {}
+    for q in questions:
+        strings[f"{q['id']}.q"] = q["question"]
+        for i, opt in enumerate(q.get("options") or []):
+            strings[f"{q['id']}.o{i}"] = opt
+    translated = await translate_ui_strings(strings, preferred_language)
+    localized = []
+    for q in questions:
+        item = dict(q)
+        item["question_display"] = translated.get(f"{q['id']}.q", q["question"])
+        if q.get("options"):
+            item["options_display"] = [
+                translated.get(f"{q['id']}.o{i}", opt) for i, opt in enumerate(q["options"])
+            ]
+        localized.append(item)
+    return localized
 
 
 # --- TOOLING -----------------------------------------------------------------
@@ -486,12 +585,13 @@ def submit_intake_answers(patient_id: str, answers: dict, stage: str = "profile"
 MULTILINGUAL_INSTRUCTION = """
 
 MULTILINGUAL BEHAVIOUR (applies to every response):
-- The patient may write in ANY language or script (English, Urdu, Roman Urdu, Arabic, Hindi, Pashto, Sindhi, Punjabi, Bengali, etc.). Detect the language of the patient's most recent message and reply in that SAME language and script (Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out).
+- If a "SELECTED REPLY LANGUAGE" is given, it ALWAYS overrides everything below: reply only in that language and script, whatever language or script the patient typed in.
+- The patient may write in ANY language or script (English, Urdu, Roman Urdu, Punjabi, Saraiki, Sindhi, Pashto, Balochi, Hindko, Brahui, Kashmiri, etc.). Detect the language of the patient's most recent message and reply in that SAME language and script (Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out).
 - Write EVERY patient-facing text value in that language: summaries, advice, warning signs, questions, explanations, notes, reasons, and any other human-readable string. Never answer in English unless the patient wrote in English.
 - If the patient mixes languages, follow the dominant language of their latest message.
 - If the patient sent no text at all (for example an uploaded lab report or image), use the language of the report/document itself, or the language the patient has been using in this conversation if that is clear.
 - Keep JSON keys and fixed enum values (for example "mild"/"urgent"/"emergency", "normal"/"high"/"low", true/false) in English exactly as specified.
-- Also set "detected_language" to the English name of the language you replied in (for example "Urdu", "Roman Urdu", "Arabic", "Spanish").
+- Also set "detected_language" to the English name of the language you replied in (for example "English", "Urdu", "Roman Urdu", "Pashto", "Sindhi").
 - Translate the short UI headings inside any optional "labels" / "followup" objects into the patient's language too; keep their keys in English exactly as specified.
 - Standard medical/drug names may stay in their usual international form when that is clearer, but all surrounding guidance must be in the patient's language.
 """
@@ -500,7 +600,7 @@ MULTILINGUAL BEHAVIOUR (applies to every response):
 # text, not JSON, so there is no detected_language field to fill in).
 MULTILINGUAL_TEXT_INSTRUCTION = """
 
-MULTILINGUAL BEHAVIOUR: The patient may write in ANY language or script. Detect the language of their most recent message and answer entirely in that same language and script (for example Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out). Never answer in English unless the patient wrote in English. If the patient mixes languages, follow the dominant language of their latest message.
+MULTILINGUAL BEHAVIOUR: If a "SELECTED REPLY LANGUAGE" is given, it ALWAYS wins: reply only in that language and script, whatever language or script the patient typed in. Otherwise: the patient may write in ANY language or script. Detect the language of their most recent message and answer entirely in that same language and script (for example Roman Urdu in -> Roman Urdu out; Urdu script in -> Urdu script out). Never answer in English unless the patient wrote in English. If the patient mixes languages, follow the dominant language of their latest message.
 """
 
 # Classification prompts only need to *understand* any language; their output
@@ -512,39 +612,48 @@ The patient's message may be written in any language or script. Understand it co
 # The chatbot UI lets the patient pick an explicit reply language. When they
 # do, that choice must beat the automatic "reply in whatever language they
 # typed" behaviour, so every agent gets this extra instruction.
+# This service is for patients in Pakistan, so only English (the default) and
+# Pakistani languages are offered. Keys must match the <option value>s in
+# index.html's language picker.
 _PREFERRED_LANGUAGE_LABELS = {
     "english": ("English", "English"),
-    "urdu": ("Urdu", "Urdu script (اردو)"),
-    "roman urdu": ("Roman Urdu", "Roman Urdu (Urdu written with Latin/English letters)"),
-    "romanurdu": ("Roman Urdu", "Roman Urdu (Urdu written with Latin/English letters)"),
-    "hindi": ("Hindi", "Hindi in Devanagari script"),
-    "arabic": ("Arabic", "Arabic script"),
-    "pashto": ("Pashto", "Pashto script"),
-    "sindhi": ("Sindhi", "Sindhi script"),
-    "punjabi": ("Punjabi", "Punjabi in Shahmukhi script"),
-    "bengali": ("Bengali", "Bengali script"),
-    "spanish": ("Spanish", "Spanish"),
-    "french": ("French", "French"),
-    "turkish": ("Turkish", "Turkish"),
+    "urdu": ("Urdu", "Urdu in Urdu (Nastaliq/Arabic) script, e.g. اردو"),
+    "roman urdu": ("Roman Urdu", "Roman Urdu (Urdu written with Latin/English letters, e.g. 'Aap kaise hain?')"),
+    "punjabi": ("Punjabi", "Pakistani Punjabi in Shahmukhi script, using real Punjabi words and grammar (e.g. 'تُسی کیویں او؟', 'میں ٹھیک آں', 'کیہ'), NOT Urdu"),
+    "saraiki": ("Saraiki", "Saraiki in Shahmukhi/Arabic script, using real Saraiki words and grammar (e.g. 'تُساں کیویں ہو؟', 'میں ٹھیک ہاں'), NOT Urdu"),
+    "sindhi": ("Sindhi", "Sindhi in Sindhi (Arabic) script, e.g. سنڌي"),
+    "pashto": ("Pashto", "Pashto in Pashto script, e.g. پښتو"),
+    "balochi": ("Balochi", "Balochi in Arabic script, e.g. بلوچی"),
+    "hindko": ("Hindko", "Hindko in Shahmukhi/Arabic script, using real Hindko words and grammar, NOT Urdu"),
+    "brahui": ("Brahui", "Brahui in Arabic script, e.g. براہوئی"),
+    "kashmiri": ("Kashmiri", "Kashmiri in Arabic (Nastaliq) script, e.g. کٲشُر"),
 }
+_LANGUAGE_ALIASES = {"romanurdu": "roman urdu", "roman": "roman urdu", "shahmukhi": "punjabi", "seraiki": "saraiki"}
+DEFAULT_LANGUAGE = "english"
+SUPPORTED_LANGUAGES = tuple(_PREFERRED_LANGUAGE_LABELS)
+
+
+def normalize_language(preferred_language: Optional[str]) -> str:
+    """Map whatever the UI sent to a supported language key (English if unknown)."""
+    key = " ".join(str(preferred_language or "").lower().replace("_", " ").replace("-", " ").split())
+    key = _LANGUAGE_ALIASES.get(key, key)
+    return key if key in _PREFERRED_LANGUAGE_LABELS else DEFAULT_LANGUAGE
 
 
 def _preferred_language_instruction(preferred_language: Optional[str]) -> str:
-    """Return the prompt add-on that forces a patient-selected reply language.
+    """Return the prompt add-on that forces the patient-selected reply language.
 
-    Returns an empty string for "auto"/unset, preserving the existing
-    detect-from-the-patient's-message behaviour.
+    Unknown / unset / legacy values ("auto", "hindi", ...) fall back to
+    English, the site's default language.
     """
-    value = str(preferred_language or "").strip()
-    if not value or value.lower() in {"auto", "automatic", "detect", "default", "patient", "patient's language"}:
-        return ""
-    key = " ".join(value.lower().replace("_", " ").replace("-", " ").split())
-    label, script = _PREFERRED_LANGUAGE_LABELS.get(key, (value, value))
+    label, script = _PREFERRED_LANGUAGE_LABELS[normalize_language(preferred_language)]
     return (
         "\n\nSELECTED REPLY LANGUAGE (highest priority; always obey this): "
         f"The patient explicitly selected {label}. Write EVERY patient-facing text value in {script}, "
         "even when the patient's own message is written in a different language or script. "
-        "Never switch to the language of the patient's message when it differs from the selected language. "
+        "Never switch to the language of the patient's message when it differs from the selected language "
+        "(for example, if Urdu is selected and the patient types Roman Urdu or English, still reply in Urdu script; "
+        "if English is selected and the patient types Urdu, still reply in English). "
         "Translate any labels/followup headings too; keep JSON keys and fixed enum values in English."
     )
 
@@ -1575,9 +1684,18 @@ def _looks_like_meta_question(text: str) -> bool:
 # that could also be a health complaint ("I feel great" is fine; "I feel
 # feverish" is not caught here).
 _CHITCHAT_GREETING_PATTERN = re.compile(
-    r"^(hi+|hey+|hello+|good\s+(morning|afternoon|evening|night)|howdy)[!.\s]*$", re.IGNORECASE,
+    r"^(hi+|hey+|hello+|good\s+(morning|afternoon|evening|night)|howdy|"
+    r"(as+a?la?m+[uo]?\s*(o|u|-)?\s*a?l[ae]i?ku?m|sala+m|slm|aoa|adaa?b|"
+    r"kya\s+haal\s+hai|kia\s+hal\s+hai|kaise\s+ho|kaisay\s+ho|aap\s+kaise\s+hain)"
+    r"(\s+(ji|jee|sir|bhai|doctor))?|"
+    r"السلام\s*علیکم|سلام|آداب|کیا\s+حال\s+ہے|ستړی\s+مه\s+شې)[!.?؟\s]*$",
+    re.IGNORECASE,
 )
-_CHITCHAT_THANKS_PATTERN = re.compile(r"^(thank(s|\s+you)?|ty|thx|cheers)[!.\s]*$", re.IGNORECASE)
+_CHITCHAT_THANKS_PATTERN = re.compile(
+    r"^(thank(s|\s+you)?|ty|thx|cheers|shukriya|shukria|shukran|meherbani|jazakallah|"
+    r"شکریہ|مہربانی|مننه)(\s+(ji|jee|bhai|doctor))?[!.\s]*$",
+    re.IGNORECASE,
+)
 _CHITCHAT_ACK_PATTERN = re.compile(r"^(ok(ay)?|sure|got\s+it|alright)[!.\s]*$", re.IGNORECASE)
 _CHITCHAT_COMPLIMENT_PATTERN = re.compile(
     r"\b(what\s+a\s+(lovely|beautiful|nice|great|wonderful|amazing)\s+(day|morning|evening|weather))"
@@ -1854,9 +1972,10 @@ Categories:
 - "symptom": clearly describes a new or ongoing health complaint/symptom they want assessed (e.g. "I have a headache", "my stomach hurts", "not feeling well since yesterday")
 - "appointment_management": about an appointment they already have or want to change; rescheduling, cancelling, changing the date/time/mode/slot, or asking what's booked (e.g. "can we change the slot?", "I need to cancel", "move my appointment to tomorrow")
 - "health_question": asks for general health information, wellness or prevention guidance, an explanation of a condition/term, or general medication information, without describing a personal symptom that needs assessment (e.g. "What is blood pressure?", "What causes diabetes?", "How does insulin work?", "Can ibuprofen affect blood pressure?")
-- "unclear": default to this whenever you are not confident; very short messages, garbled/typo'd text, texting-style abbreviations, or anything that doesn't clearly fit another category
+- "general_chat": greetings, small talk, thanks, questions about you (the assistant) or the clinic, and ANY ordinary question or request that is not about the patient's own health (e.g. "hi", "salam", "kya haal hai", "who are you?", "what can you do?", "tell me a joke", "what is the capital of Pakistan?", "how do I make chai?", "explain what AI is")
+- "unclear": only for text you genuinely cannot understand; garbled/typo'd text or cryptic abbreviations that don't clearly fit another category
 
-Bias strongly toward "unclear" for short or garbled input rather than guessing "symptom". A message only earns "symptom" when it names an actual bodily complaint (pain, ache, fever, a body part, "not feeling well", etc.); the mere absence of appointment-sounding words is NOT evidence of a symptom.
+Bias toward "unclear" rather than guessing "symptom" for garbled input, but a readable, normal message that isn't medical is "general_chat", NOT "unclear". A message only earns "symptom" when it names an actual bodily complaint (pain, ache, fever, a body part, "not feeling well", etc.); the mere absence of appointment-sounding words is NOT evidence of a symptom.
 When the patient reports their own symptom and asks what to do, choose "symptom", not "health_question". Hypothetical or educational questions about a symptom or condition are "health_question".
 
 Examples:
@@ -1868,8 +1987,13 @@ Examples:
 "What causes headaches?" -> health_question
 "What is blood pressure?" -> health_question
 "cancel" -> appointment_management
+"hello, how are you?" -> general_chat
+"Assalam o Alaikum" -> general_chat
+"aap kaun ho?" -> general_chat
+"what is the weather like in Lahore usually?" -> general_chat
+"write a short poem about spring" -> general_chat
 
-Respond with ONLY a JSON object: {"intent": "symptom" | "appointment_management" | "health_question" | "unclear"}
+Respond with ONLY a JSON object: {"intent": "symptom" | "appointment_management" | "health_question" | "general_chat" | "unclear"}
 Output nothing but the JSON object.""" + MULTILINGUAL_UNDERSTANDING_INSTRUCTION
 
 
@@ -1935,7 +2059,7 @@ async def _classify_message_intent(text: str) -> Optional[str]:
             )
             parsed = parse_llm_response(response)
             intent = parsed.get("intent") if isinstance(parsed, dict) else None
-            if intent in ("symptom", "appointment_management", "health_question", "unclear"):
+            if intent in ("symptom", "appointment_management", "health_question", "general_chat", "unclear"):
                 return intent
             logger.warning("Intent classifier on %s returned unusable output: %r", provider, parsed)
         except Exception as exc:
@@ -2055,15 +2179,15 @@ Do not claim to know the patient's medical history, medications, allergies, or t
 
 If the question describes symptoms happening to the patient, do not guess a cause; encourage them to describe the symptoms for the clinic's symptom-assessment flow. If they describe possible immediate danger (for example severe chest pain, trouble breathing, stroke signs, overdose, or risk of self-harm), advise contacting local emergency services or going to an emergency department now.
 
-Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, politely say you can help with health information, symptom assessment, lab reports, and appointments.
+Keep the answer relevant to the question. If it is ambiguous, ask one brief follow-up question. If it is not health-related, still answer it helpfully and briefly like a friendly general assistant (skip the "Next steps" section in that case), then mention in one short line that you can also help with health questions, symptoms, lab reports, and appointments.
 
-Always finish your answer with a short closing section labelled "Next steps" (translated into the patient's language, like the rest of your answer). It must contain 2-3 practical bullet points that combine self-care for this question and what the patient should do next (for example monitor, when to book a clinician, and which warning sign means seek urgent care). Keep it specific to the question, not generic boilerplate.""" + MULTILINGUAL_TEXT_INSTRUCTION
+For health-related answers, always finish with a short closing section labelled "Next steps" (translated into the patient's language, like the rest of your answer). It must contain 2-3 practical bullet points that combine self-care for this question and what the patient should do next (for example monitor, when to book a clinician, and which warning sign means seek urgent care). Keep it specific to the question, not generic boilerplate.""" + MULTILINGUAL_TEXT_INSTRUCTION
 
 
 async def run_general_health_agent(question: str, preferred_language: Optional[str] = None) -> dict:
     """Answer general health questions without invoking symptom or appointment tools."""
     messages = [
-        {"role": "system", "content": GENERAL_HEALTH_SYSTEM_PROMPT},
+        {"role": "system", "content": GENERAL_HEALTH_SYSTEM_PROMPT + _preferred_language_instruction(preferred_language)},
         {"role": "user", "content": question.strip() + _preferred_language_instruction(preferred_language)},
     ]
 
@@ -2096,6 +2220,91 @@ async def run_general_health_agent(question: str, preferred_language: Optional[s
             logger.warning("General health answer failed on %s: %s", provider, exc)
 
     logger.error("All configured providers failed for general health question: %s", "; ".join(failures))
+    return {"route": "error", "display_text": LLM_UNAVAILABLE_MESSAGE}
+
+
+_SHORT_CLARIFY_ANSWER = re.compile(
+    r"^\s*(yes|yeah|yep|no|nope|nah|haan|han|ji|jee|nahi|nahin|ok|okay|maybe|not sure|"
+    r"\d+[\w\s]*|mild|moderate|severe|today|yesterday|kal|aaj)\s*[.!]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _is_off_topic_question(text: str) -> bool:
+    """Guard for the clarify round: only divert to general chat when the reply
+    is clearly a separate question/request, never a short factual answer
+    ("yes", "3 days", "severe") to the pending clarifying question."""
+    stripped = (text or "").strip()
+    if not stripped or _SHORT_CLARIFY_ANSWER.match(stripped):
+        return False
+    return len(stripped.split()) >= 3 or stripped.endswith(("?", "؟"))
+
+
+GENERAL_CHAT_SYSTEM_PROMPT = """You are "Sehat Assistant", the friendly AI assistant inside the IHS Smart Clinic app, used by patients in Pakistan. Besides the clinic's symptom checker, medication guidance, lab-report explanations and appointment help, you can also hold a normal conversation and answer everyday questions on any topic, just like a general-purpose assistant.
+
+How to reply:
+- Greetings and small talk (hi, salam, Assalam o Alaikum, how are you, thanks, ok): reply warmly and naturally like a person would (for "Assalam o Alaikum" reply "Wa Alaikum Assalam"), in one or two sentences, then briefly ask how you can help today.
+- Questions about you: you are the clinic's AI care assistant. You can chat, answer general questions, check symptoms, give general medication guidance, explain lab reports, and point patients to appointment booking. You are not a doctor.
+- Any other ordinary question or request (general knowledge, how-to, maths, cooking, technology, writing help, etc.): actually answer it, correctly and concisely. Do NOT refuse just because it is not medical, and do NOT redirect to health topics instead of answering.
+- If the message is about the patient's OWN health or symptoms, do not diagnose; give a short, caring reply and invite them to describe their symptoms so the clinic's symptom checker can assess them. If they describe possible immediate danger (severe chest pain, trouble breathing, stroke signs, heavy bleeding, overdose, self-harm), tell them to call 1122 (Rescue, Pakistan) or go to the nearest emergency department now.
+- Refuse only harmful or illegal requests, briefly and politely.
+- Keep answers short and easy to read (usually under 120 words unless the question needs more). Plain text; simple "-" bullets are fine. No markdown headings.
+- Use the recent conversation for context so follow-up questions make sense.""" + MULTILINGUAL_TEXT_INSTRUCTION
+
+
+def _recent_history_messages(session_history: Optional[list], limit: int = 8) -> list[dict]:
+    """Last few chat turns as LLM messages, so small-talk follow-ups have context."""
+    messages = []
+    for turn in (session_history or [])[-limit:]:
+        if not isinstance(turn, dict):
+            continue
+        role = turn.get("role")
+        content = str(turn.get("content") or turn.get("text") or "").strip()
+        if role in ("user", "assistant") and content:
+            messages.append({"role": role, "content": content[:1500]})
+    return messages
+
+
+async def run_general_chat_agent(
+    message: str,
+    preferred_language: Optional[str] = None,
+    session_history: Optional[list] = None,
+    fallback_category: Optional[str] = None,
+) -> dict:
+    """Answer greetings, small talk and ordinary non-medical questions.
+
+    This replaces the old fixed canned redirect ("I'm here to help with
+    symptoms...") which made the assistant ignore what the patient actually
+    said. If no LLM provider is reachable, falls back to the canned reply for
+    the detected chitchat category so the patient still gets an answer.
+    """
+    history = _recent_history_messages(session_history)
+    # The current message is normally already the last user turn in history.
+    if history and history[-1]["role"] == "user" and history[-1]["content"] == message.strip():
+        history = history[:-1]
+    messages = (
+        [{"role": "system", "content": GENERAL_CHAT_SYSTEM_PROMPT + _preferred_language_instruction(preferred_language)}]
+        + history
+        + [{"role": "user", "content": message.strip() + _preferred_language_instruction(preferred_language)}]
+    )
+    try:
+        providers = _get_llm_chain()
+    except Exception as exc:
+        logger.error("General chat could not initialize an LLM provider: %s", exc, exc_info=True)
+        providers = []
+    for provider, llm_instance in providers:
+        try:
+            response = await asyncio.wait_for(llm_instance.ainvoke(messages), timeout=45)
+            answer = _response_text(response).strip()
+            if answer:
+                return {"route": "general_chat", "display_text": answer}
+            logger.warning("General chat returned an empty answer on %s", provider)
+        except Exception as exc:
+            logger.warning("General chat failed on %s: %s", provider, exc)
+
+    if fallback_category:
+        reply = _chitchat_reply(fallback_category)
+        return {"route": "general_chat", "display_text": await _localize_to_patient_language(reply, message, preferred_language)}
     return {"route": "error", "display_text": LLM_UNAVAILABLE_MESSAGE}
 
 
@@ -2295,10 +2504,9 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     if clarify_round == 0 and clarifying_answer is None:
         chitchat_category = _chitchat_category(user_input)
         if chitchat_category:
-            reply = _chitchat_reply(chitchat_category)
-            if preferred_language:
-                reply = await _localize_to_patient_language(reply, user_input, preferred_language)
-            return {"route": "meta", "display_text": reply}
+            return await run_general_chat_agent(
+                user_input, preferred_language, session_history, fallback_category=chitchat_category
+            )
 
     # --- NEW: Standalone "cancel" check ---
     # If the user says just "cancel" (with optional punctuation/spaces) and has
@@ -2336,6 +2544,8 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
             return await _localized_appointment_management_redirect(patient_id, user_input, preferred_language)
         if intent == "health_question":
             return await run_general_health_agent(user_input, preferred_language)
+        if intent == "general_chat":
+            return await run_general_chat_agent(user_input, preferred_language, session_history)
         if intent == "unclear":
             return await _localized_intent_clarify_menu(user_input, preferred_language)
         # intent == "symptom" -> continue to the checks below as before.
@@ -2348,7 +2558,18 @@ async def run_patient_symptom_flow(patient_id: str, user_input: str, clarifying_
     # "3 days" or "yes" are expected and should just continue the flow
     # below; only a fresh top-level message needs the clarify-menu fallback.
     if clarify_round > 0 and clarifying_answer:
+        side_chat = _chitchat_category(clarifying_answer)
+        if side_chat in ("greeting", "thanks", "compliment"):
+            result = await run_general_chat_agent(
+                clarifying_answer, preferred_language, session_history, fallback_category=side_chat
+            )
+            result["keep_pending"] = True
+            return result
         pivot_intent = await _resolve_intent(clarifying_answer)
+        if pivot_intent == "general_chat" and _is_off_topic_question(clarifying_answer):
+            result = await run_general_chat_agent(clarifying_answer, preferred_language, session_history)
+            result["keep_pending"] = True
+            return result
         if pivot_intent == "appointment_management":
             _clear_visit_context(patient_id)
             return await _localized_appointment_management_redirect(patient_id, clarifying_answer, preferred_language)

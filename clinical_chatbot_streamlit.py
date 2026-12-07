@@ -197,6 +197,7 @@ _ALLOWED_PATHS = {
     "/api/intake", "/api/patient", "/api/patients", "/api/doctors", "/api/appointments",
     "/api/doctor-schedule", "/agent/chat", "/agent/appointment",
     "/agent/medication-then-appointment", "/agent/lab-report",
+    "/api/translate-ui", "/api/languages",
 }
 _DOCTOR_ONLY_PATHS = {"/api/patients"}  # full patient list; identify-doctor handled separately
 _IDENTITY_FIELDS = ("patient_id", "requester_patient_id")

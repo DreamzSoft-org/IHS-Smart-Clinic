@@ -263,27 +263,25 @@
         </div>
       </div>
       <div class="flex items-center gap-3 text-sm">
-        <!-- Reply language for the assistant. "Auto" keeps the old behaviour
-             (reply in whatever language the patient writes in); picking one
-             forces every agent answer into that language. -->
+        <!-- Reply language for the assistant. English is the default; the
+             other options are Pakistan's languages. The same choice is made on
+             the first popup and can be changed here at any time. -->
         <label class="flex items-center gap-1.5 text-xs" style="color:var(--ink-soft);" title="Language the assistant replies in">
           <i class="fa-solid fa-language"></i>
           <select id="langSelect" onchange="onLanguageChange(this.value)"
             class="rounded-lg border px-2 py-1 text-xs"
             style="border-color:var(--line); background:#fff; color:var(--ink);">
-            <option value="auto">Auto (my language)</option>
             <option value="english">English</option>
             <option value="urdu">اردو (Urdu)</option>
             <option value="roman urdu">Roman Urdu</option>
-            <option value="hindi">हिन्दी (Hindi)</option>
-            <option value="arabic">العربية (Arabic)</option>
-            <option value="pashto">پښتو (Pashto)</option>
-            <option value="sindhi">سنڌي (Sindhi)</option>
             <option value="punjabi">پنجابی (Punjabi)</option>
-            <option value="bengali">বাংলা (Bengali)</option>
-            <option value="spanish">Español</option>
-            <option value="french">Français</option>
-            <option value="turkish">Türkçe</option>
+            <option value="saraiki">سرائیکی (Saraiki)</option>
+            <option value="sindhi">سنڌي (Sindhi)</option>
+            <option value="pashto">پښتو (Pashto)</option>
+            <option value="balochi">بلوچی (Balochi)</option>
+            <option value="hindko">ہندکو (Hindko)</option>
+            <option value="brahui">براہوئی (Brahui)</option>
+            <option value="kashmiri">کٲشُر (Kashmiri)</option>
           </select>
         </label>
         <!-- Doctor-only tab switcher: hidden entirely for patients -->
@@ -401,7 +399,7 @@
 
   <script>
     const API_BASE = '';
-    const UI_BUILD = 'fast-start-v9';
+    const UI_BUILD = 'pk-lang-v10';
 
     // Agent calls can go through a fallback chain of several LLM providers
     // server-side, each with its own timeout, so this needs real headroom;
@@ -429,15 +427,143 @@
     let intakeAnswers = {};
     let intakeStage = 'profile';
     let lastRoute = null;
-    // Reply language picked in the header. Persisted so it survives reloads;
-    // 'auto' (the default) keeps replying in the patient's own language.
-    let REPLY_LANG = localStorage.getItem('cdss_reply_lang') || 'auto';
-    function preferredLanguage() {
-      return REPLY_LANG && REPLY_LANG !== 'auto' ? REPLY_LANG : undefined;
+    // Reply language. This site serves patients in Pakistan, so the choices
+    // are English (default) plus Pakistani languages. It is picked on the
+    // first popup, persisted, and can be changed in the header at any time.
+    const LANGUAGES = [
+      { id: 'english', label: 'English', native: 'English' },
+      { id: 'urdu', label: 'Urdu', native: 'اردو' },
+      { id: 'roman urdu', label: 'Roman Urdu', native: 'Roman Urdu' },
+      { id: 'punjabi', label: 'Punjabi', native: 'پنجابی' },
+      { id: 'saraiki', label: 'Saraiki', native: 'سرائیکی' },
+      { id: 'sindhi', label: 'Sindhi', native: 'سنڌي' },
+      { id: 'pashto', label: 'Pashto', native: 'پښتو' },
+      { id: 'balochi', label: 'Balochi', native: 'بلوچی' },
+      { id: 'hindko', label: 'Hindko', native: 'ہندکو' },
+      { id: 'brahui', label: 'Brahui', native: 'براہوئی' },
+      { id: 'kashmiri', label: 'Kashmiri', native: 'کٲشُر' },
+    ];
+    const DEFAULT_LANG = 'english';
+    const RTL_LANGS = new Set(['urdu', 'punjabi', 'saraiki', 'sindhi', 'pashto', 'balochi', 'hindko', 'brahui', 'kashmiri']);
+    function sanitizeLang(value) {
+      return LANGUAGES.some(l => l.id === value) ? value : DEFAULT_LANG;
     }
-    function onLanguageChange(value) {
-      REPLY_LANG = value;
-      localStorage.setItem('cdss_reply_lang', value);
+    // Old builds stored 'auto', 'hindi', 'arabic', ...; those become English.
+    let REPLY_LANG = sanitizeLang(localStorage.getItem('cdss_reply_lang'));
+    function preferredLanguage() {
+      return REPLY_LANG;
+    }
+    function langDir() {
+      return RTL_LANGS.has(REPLY_LANG) ? 'rtl' : 'ltr';
+    }
+    async function onLanguageChange(value) {
+      REPLY_LANG = sanitizeLang(value);
+      localStorage.setItem('cdss_reply_lang', REPLY_LANG);
+      const select = document.getElementById('langSelect');
+      if (select) select.value = REPLY_LANG;
+      await loadUiStrings();
+    }
+
+    // Fixed UI texts. Translated by the server (/api/translate-ui) into the
+    // selected language; English is used until/unless that succeeds.
+    const UI_EN = {
+      profileTitle: 'Quick profile check',
+      profileSubtitle: 'Just a few questions before we start; this helps the assistant give safer advice.',
+      visitTitle: "Today's visit",
+      visitSubtitle: 'A couple of quick questions about what brings you in today.',
+      next: 'Next',
+      saving: 'Saving…',
+      inputPlaceholder: 'Type a message, ask a question, or describe how you feel…',
+      lockedNote: 'Please respond using the buttons above.',
+      askSymptoms: 'What are your symptoms?',
+      alsoNoted: "Also noted; you mentioned you need {what}. I'll include that when we schedule your appointment.",
+      noteAndRenewal: 'a prescription renewal and a medical note',
+      noteOnly: 'a medical note',
+      renewalOnly: 'a prescription renewal',
+      needBooking: 'Got it; you need {what}. Please use Web Clinic Booking on your dashboard to see a doctor.',
+      readyToHelp: 'Thanks! How can I help you today? You can ask me anything, describe your symptoms, or upload a lab report.',
+      serverError: "I couldn't reach the server. Please try again.",
+      saveError: "I couldn't save that just now; please try Next again.",
+      slowError: "That's taking much longer than expected; the assistant may be under heavy load. Please try again in a moment.",
+      genericError: 'Something went wrong processing that. Please try again.',
+      yes: 'Yes',
+      no: 'No',
+    };
+    let UI = { ...UI_EN };
+    function t(key, vars) {
+      let text = UI[key] || UI_EN[key] || key;
+      if (vars) Object.entries(vars).forEach(([k, v]) => { text = text.split(`{${k}}`).join(v); });
+      return text;
+    }
+    async function loadUiStrings() {
+      UI = { ...UI_EN };
+      if (REPLY_LANG !== DEFAULT_LANG) {
+        const cacheKey = `cdss_ui_${UI_BUILD}_${REPLY_LANG}`;
+        try {
+          const cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+          if (cached && typeof cached === 'object') {
+            UI = { ...UI_EN, ...cached };
+          } else {
+            const res = await fetchWithTimeout(`${API_BASE}/api/translate-ui`, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ lang: REPLY_LANG, strings: UI_EN })
+            }, 45000);
+            const data = await res.json();
+            if (res.ok && data && data.strings) {
+              UI = { ...UI_EN, ...data.strings };
+              localStorage.setItem(cacheKey, JSON.stringify(data.strings));
+            }
+          }
+        } catch (err) {
+          console.warn('UI translation unavailable; using English.', err);
+        }
+      }
+      applyStaticUiStrings();
+    }
+    function applyStaticUiStrings() {
+      const input = document.getElementById('chatInput');
+      if (input) { input.placeholder = t('inputPlaceholder'); input.dir = 'auto'; }
+      const note = document.getElementById('inputLockedNote');
+      if (note) note.textContent = t('lockedNote');
+    }
+
+    // First popup: language selection. Resolves once the patient picks a
+    // language (and its UI texts are loaded); the intake steps follow.
+    function chooseLanguageStep() {
+      return new Promise(resolve => {
+        document.getElementById('intakeTitle').textContent = 'Choose your language · اپنی زبان منتخب کریں';
+        document.getElementById('intakeSubtitle').textContent =
+          'The assistant will talk to you in this language. You can change it later from the top bar.';
+        document.getElementById('intakeProgress').innerHTML = '';
+        const wrap = document.getElementById('intakeQuestionWrap');
+        const buttons = LANGUAGES.map(l => `
+          <button type="button" data-lang="${l.id}" onclick="selectLanguageOption(this)"
+            class="lang-option border rounded-lg p-2.5 text-sm text-left transition"
+            style="border-color:${l.id === REPLY_LANG ? 'var(--teal)' : 'var(--line)'}; background:${l.id === REPLY_LANG ? 'var(--teal-tint)' : '#fff'};">
+            <span class="font-semibold" dir="auto">${l.native}</span>
+            ${l.native !== l.label ? `<span class="text-xs block" style="color:var(--ink-soft);">${l.label}</span>` : ''}
+          </button>`).join('');
+        wrap.innerHTML = `
+          <div class="grid grid-cols-2 gap-2 mb-4 max-h-80 overflow-y-auto scrollbar-thin">${buttons}</div>
+          <button id="langContinueBtn" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">Continue · جاری رکھیں</button>`;
+        document.getElementById('intakeModal').classList.remove('hidden');
+        document.getElementById('langContinueBtn').onclick = async () => {
+          const btn = document.getElementById('langContinueBtn');
+          btn.disabled = true;
+          btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+          await onLanguageChange(PENDING_LANG);
+          resolve(REPLY_LANG);
+        };
+      });
+    }
+    let PENDING_LANG = REPLY_LANG;
+    function selectLanguageOption(el) {
+      PENDING_LANG = sanitizeLang(el.dataset.lang);
+      document.querySelectorAll('.lang-option').forEach(b => {
+        const active = b === el;
+        b.style.borderColor = active ? 'var(--teal)' : 'var(--line)';
+        b.style.background = active ? 'var(--teal-tint)' : '#fff';
+      });
     }
     // Guards against duplicate concurrent sends (e.g. mashing Enter, or a slow
     // network causing the person to hit send again before the first reply
@@ -530,6 +656,11 @@
       // Restore the previously selected reply language.
       const langSelect = document.getElementById('langSelect');
       if (langSelect) langSelect.value = REPLY_LANG;
+      localStorage.setItem('cdss_reply_lang', REPLY_LANG);
+      // Load the stored language's UI texts in the background (the language
+      // popup reloads them once the patient confirms a choice).
+      applyStaticUiStrings();
+      loadUiStrings();
 
       // Guard against a stale iframe/browser cache or an old FastAPI process.
       // If this page and the backend are from different builds, fail visibly
@@ -590,7 +721,10 @@
         document.getElementById('hdrPatientName').textContent = PATIENT.patient_id;
         renderSnapshot();
 
-        // Always start intake or visit flow fresh; no chat history is restored.
+        // First popup step: choose the language. Then the usual intake
+        // steps (profile once, then today's visit) follow in that language.
+        PENDING_LANG = REPLY_LANG;
+        await chooseLanguageStep();
         if (data.needs_intake) startIntake('profile');
         else startIntake('visit');
       } catch (err) {
@@ -847,11 +981,11 @@
     // depends_on answer matches) ---
     async function startIntake(stage) {
       intakeStage = stage;
-      document.getElementById('intakeTitle').textContent = stage === 'profile' ? 'Quick profile check' : "Today's visit";
-      document.getElementById('intakeSubtitle').textContent = stage === 'profile'
-        ? 'Just a few questions before we start; this helps the assistant give safer advice.'
-        : "A couple of quick questions about what brings you in today.";
-      const qs = SESSION_ID ? `stage=${stage}&session_id=${encodeURIComponent(SESSION_ID)}` : `stage=${stage}`;
+      document.getElementById('intakeTitle').textContent = stage === 'profile' ? t('profileTitle') : t('visitTitle');
+      document.getElementById('intakeSubtitle').textContent = stage === 'profile' ? t('profileSubtitle') : t('visitSubtitle');
+      document.getElementById('intakeModal').querySelector('.card').dir = langDir();
+      let qs = SESSION_ID ? `stage=${stage}&session_id=${encodeURIComponent(SESSION_ID)}` : `stage=${stage}`;
+      qs += `&lang=${encodeURIComponent(REPLY_LANG)}`;
       const res = await fetch(`${API_BASE}/api/intake-questions?${qs}`);
       const data = await res.json();
       intakeQuestions = data.questions;
@@ -878,21 +1012,26 @@
       const q = intakeQuestions[intakeIndex];
       const wrap = document.getElementById('intakeQuestionWrap');
 
+      // `question`/`options` stay English (answer values + Yes/No gating rely
+      // on them); the *_display fields are the selected-language text.
+      const questionText = e(q.question_display || q.question);
       if (q.type === 'select' || q.type === 'yesno') {
         const options = q.type === 'yesno' ? ['Yes', 'No'] : q.options;
-        let html = `<p class="text-sm font-medium mb-2">${q.question}</p><div class="space-y-2 mb-4">`;
+        const labels = q.type === 'yesno' ? [t('yes'), t('no')] : (q.options_display || q.options);
+        let html = `<p class="text-sm font-medium mb-2" dir="auto">${questionText}</p><div class="space-y-2 mb-4">`;
         options.forEach((opt, i) => {
           html += `<label class="flex items-center gap-2 border rounded-lg p-2.5 text-sm cursor-pointer" style="border-color:var(--line);">
-        <input type="radio" name="intakeOpt" value="${opt.replace(/"/g, '&quot;')}" ${i === 0 ? 'checked' : ''}> ${opt}
+        <input type="radio" name="intakeOpt" value="${opt.replace(/"/g, '&quot;')}" ${i === 0 ? 'checked' : ''}> <span dir="auto">${e(labels[i] || opt)}</span>
       </label>`;
         });
-        html += '</div><button onclick="submitIntakeAnswer()" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">Next</button>';
+        html += `</div><button onclick="submitIntakeAnswer()" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">${e(t('next'))}</button>`;
         wrap.innerHTML = html;
       } else {
         wrap.innerHTML = `
-      <p class="text-sm font-medium mb-2">${q.question}</p>
-      <input id="intakeAnswerInput" class="w-full border rounded-lg p-2.5 text-sm mb-4" style="border-color:var(--line);">
-      <button onclick="submitIntakeAnswer()" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">Next</button>`;
+      <p class="text-sm font-medium mb-2" dir="auto">${questionText}</p>
+      <input id="intakeAnswerInput" dir="auto" class="w-full border rounded-lg p-2.5 text-sm mb-4" style="border-color:var(--line);"
+        onkeydown="if(event.key==='Enter'){event.preventDefault();submitIntakeAnswer();}">
+      <button onclick="submitIntakeAnswer()" class="btn-primary w-full rounded-lg py-2.5 text-sm font-semibold">${e(t('next'))}</button>`;
       }
 
       const progress = document.getElementById('intakeProgress');
@@ -925,7 +1064,7 @@
         const btn = document.querySelector('#intakeQuestionWrap button');
         if (btn) {
           btn.disabled = true;
-          btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving…';
+          btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${e(t('saving'))}`;
         }
       }
       advanceIntake();
@@ -947,8 +1086,8 @@
         renderSnapshot();
       } catch (err) {
         const btn = document.querySelector('#intakeQuestionWrap button');
-        if (btn) { btn.disabled = false; btn.textContent = 'Next'; }
-        addBotMessage("I couldn't save that just now; please try Next again.", 'Error');
+        if (btn) { btn.disabled = false; btn.textContent = t('next'); }
+        addBotMessage(t('saveError'), 'Error');
         return;
       }
 
@@ -974,16 +1113,14 @@
       // when there's NO free-text reason at all do we skip straight to
       // booking, since there's nothing else to discuss in that case.
       if (reason) {
-        addBotMessage('What are your symptoms?');
+        addBotMessage(t('askSymptoms'));
         addUserMessage(reason);
         // If the patient also flagged a note or renewal need, acknowledge it
         // now so they know it hasn't been forgotten. The backend will include
         // it in the appointment reason when they book.
         if (needsNote || needsRenewal) {
-          const what = needsNote && needsRenewal
-            ? 'a prescription renewal and a medical note'
-            : (needsNote ? 'a medical note' : 'a prescription renewal');
-          addBotMessage(`Also noted; you mentioned you need ${what}. I'll include that when we schedule your appointment.`);
+          const what = needsNote && needsRenewal ? t('noteAndRenewal') : (needsNote ? t('noteOnly') : t('renewalOnly'));
+          addBotMessage(t('alsoNoted', { what }));
         }
         showTyping();
         try {
@@ -995,20 +1132,18 @@
           handleChatResponse(await res.json(), reason, 0, reason);
         } catch (err) {
           hideTyping();
-          addBotMessage("I couldn't reach the server. Please try again.", 'Error');
+          addBotMessage(t('serverError'), 'Error');
         }
         return;
       }
 
       if (needsNote || needsRenewal) {
-        const what = needsNote && needsRenewal
-          ? 'a prescription renewal and a medical note'
-          : (needsNote ? 'a medical note' : 'a prescription renewal');
-        addBotMessage(`Got it; you need ${what}. Please use Web Clinic Booking on your dashboard to see a doctor.`);
+        const what = needsNote && needsRenewal ? t('noteAndRenewal') : (needsNote ? t('noteOnly') : t('renewalOnly'));
+        addBotMessage(t('needBooking', { what }));
         addDatePickerMessage('General Physician');
         return;
       }
-      addBotMessage(`Thanks; noted (${reason || category || 'your visit'}). How can I help; tell me what's going on, or upload a lab report.`);
+      addBotMessage(t('readyToHelp'));
       saveSession();
     }
 
@@ -1048,7 +1183,7 @@
       const log = document.getElementById('chatLog');
       const div = document.createElement('div');
       div.className = 'fade-in flex justify-end';
-      div.innerHTML = `<div class="bubble-user rounded-2xl rounded-br-sm px-4 py-2.5 text-sm max-w-lg whitespace-pre-wrap">${escapeHtml(text)}</div>`;
+      div.innerHTML = `<div dir="auto" class="bubble-user rounded-2xl rounded-br-sm px-4 py-2.5 text-sm max-w-lg whitespace-pre-wrap">${escapeHtml(text)}</div>`;
       log.appendChild(div); log.scrollTop = log.scrollHeight;
     }
 
@@ -1057,7 +1192,7 @@
       const div = document.createElement('div');
       div.className = 'fade-in flex justify-start';
       const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${tag}</span><br>` : '';
-      div.innerHTML = `<div class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm max-w-lg whitespace-pre-wrap shadow-sm">${tagHtml}${escapeHtml(text)}</div>`;
+      div.innerHTML = `<div dir="auto" class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm max-w-lg whitespace-pre-wrap shadow-sm">${tagHtml}${escapeHtml(text)}</div>`;
       log.appendChild(div); log.scrollTop = log.scrollHeight;
     }
 
@@ -1070,7 +1205,7 @@
       const div = document.createElement('div');
       div.className = 'fade-in flex justify-start';
       const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${tag}</span>` : '';
-      div.innerHTML = `<div class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-3 text-sm max-w-lg shadow-sm space-y-2">${tagHtml}${html}</div>`;
+      div.innerHTML = `<div dir="auto" class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-3 text-sm max-w-lg shadow-sm space-y-2">${tagHtml}${html}</div>`;
       log.appendChild(div); log.scrollTop = log.scrollHeight;
       return div;
     }
@@ -1928,9 +2063,9 @@
       } catch (err) {
         hideTyping();
         if (err.name === 'AbortError') {
-          addBotMessage("That's taking much longer than expected; the assistant may be under heavy load. Please try again in a moment.", 'Error');
+          addBotMessage(t('slowError'), 'Error');
         } else {
-          addBotMessage("I couldn't reach the server. Please try again.", 'Error');
+          addBotMessage(t('serverError'), 'Error');
         }
         // Deliberately do NOT touch lastRoute here; a transient network
         // failure should not throw away a clarifying question or appointment
@@ -1946,7 +2081,7 @@
       if (data && data.session_id) SESSION_ID = data.session_id;
       if (!data || !data.output) {
         const errText = (data && (typeof data.detail === 'string' ? data.detail : data.error))
-          || "Something went wrong processing that. Please try again.";
+          || t('genericError');
         addBotMessage(errText, 'Error');
         saveSession();
         return;
@@ -1968,10 +2103,14 @@
         saveSession();
         return;
       }
-      if (route === 'meta' || route === 'general_health') {
-        // Meta replies and general health answers are plain text, not assessment cards.
+      if (route === 'meta' || route === 'general_health' || route === 'general_chat') {
+        // Meta replies, general chat and general health answers are plain
+        // text, not assessment cards.
         addBotMessage(out.display_text || "Here's a summary of what you've shared so far.");
-        lastRoute = null;
+        // A side question asked while a clarifying question is pending is
+        // answered without dropping that step; the next message still goes
+        // to the symptom flow.
+        if (!out.keep_pending) lastRoute = null;
         saveSession();
         return;
       }

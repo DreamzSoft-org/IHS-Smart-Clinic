@@ -14,7 +14,8 @@ from agents import (
     run_patient_symptom_flow, run_medication_agent, run_appointment_agent,
     run_appointment_direct, run_lab_report_agent, run_patient_medication_then_appointment,
     PROFILE_QUESTIONS, VISIT_QUESTIONS, submit_intake_answers,
-    prewarm_agent_resources,
+    prewarm_agent_resources, translate_ui_strings, localize_intake_questions,
+    SUPPORTED_LANGUAGES,
 )
 from mcp_tools import clear_appointments, get_patient_list, get_doctor_list, get_staff_list, get_doctor_schedule
 
@@ -22,7 +23,7 @@ from mcp_tools import clear_appointments, get_patient_list, get_doctor_list, get
 # frontend loads no matter what directory the app was launched from.
 BASE_DIR = Path(__file__).resolve().parent
 
-CHATBOT_BUILD_ID = "fast-start-v9"
+CHATBOT_BUILD_ID = "pk-lang-v10"
 app = FastAPI(title="CDSS Agent Orchestrator API")
 
 @app.middleware("http")
@@ -204,7 +205,11 @@ async def identify_doctor(request: IdentifyDoctorRequest):
 
 
 @app.get("/api/intake-questions")
-async def get_intake_questions(stage: Literal["profile", "visit"] = "profile", session_id: Optional[str] = None):
+async def get_intake_questions(
+    stage: Literal["profile", "visit"] = "profile",
+    session_id: Optional[str] = None,
+    lang: Optional[str] = None,
+):
     """Filters out any question already answered earlier THIS session (even
     if the patient re-opens the intake modal, e.g. after a page refresh)
     so the same question is never asked twice in one conversation; this is
@@ -214,7 +219,27 @@ async def get_intake_questions(stage: Literal["profile", "visit"] = "profile", s
     cached = sessions.get_cached_answers(session_id) if session_id else {}
     if cached:
         questions = [q for q in questions if q["id"] not in cached]
+    # Display-only translation into the language picked on the first popup.
+    questions = await localize_intake_questions(questions, lang)
     return {"questions": questions}
+
+
+class TranslateUIRequest(BaseModel):
+    lang: str
+    strings: dict  # {key: English text}
+
+
+@app.get("/api/languages")
+async def list_languages():
+    return {"languages": list(SUPPORTED_LANGUAGES), "default": "english"}
+
+
+@app.post("/api/translate-ui")
+async def translate_ui(request: TranslateUIRequest):
+    """Translate the chatbot's fixed English UI texts into the selected
+    language. Always returns every key (English when translation fails)."""
+    strings = {k: v for k, v in list(request.strings.items())[:200] if isinstance(v, str) and len(v) <= 600}
+    return {"lang": request.lang, "strings": await translate_ui_strings(strings, request.lang)}
 
 
 class IntakeSubmitRequest(BaseModel):
