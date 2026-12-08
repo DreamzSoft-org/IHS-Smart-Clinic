@@ -657,10 +657,10 @@
       const langSelect = document.getElementById('langSelect');
       if (langSelect) langSelect.value = REPLY_LANG;
       localStorage.setItem('cdss_reply_lang', REPLY_LANG);
-      // Load the stored language's UI texts in the background (the language
-      // popup reloads them once the patient confirms a choice).
+      // English placeholders for now; the language popup loads the chosen
+      // language's texts. (Not fetched here: on Streamlit the bridge runs one
+      // request at a time, so this would delay patient initialization.)
       applyStaticUiStrings();
-      loadUiStrings();
 
       // Guard against a stale iframe/browser cache or an old FastAPI process.
       // If this page and the backend are from different builds, fail visibly
