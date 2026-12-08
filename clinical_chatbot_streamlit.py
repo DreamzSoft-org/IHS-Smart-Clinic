@@ -506,6 +506,59 @@ def _configured_provider_names() -> list:
     return names
 
 
+def _redact(text: str) -> str:
+    """Remove any configured API key value from a provider error message."""
+    text = str(text or "")
+    for key in _LLM_ENV_KEYS:
+        value = os.environ.get(key) or ""
+        if key.endswith("_API_KEY") and len(value) >= 8:
+            text = text.replace(value, "***")
+    return text[:400]
+
+
+async def _probe_providers(agents_module) -> list:
+    """Send a tiny prompt to every configured provider; report status per provider."""
+    import asyncio as _asyncio
+    import time as _time
+    agents_module._llm_chain_cache = None  # always test the current settings
+    try:
+        chain = agents_module._get_llm_chain()
+    except Exception as exc:
+        return [{"provider": "-", "model": "-", "ok": False, "detail": _redact(exc)}]
+    rows = []
+    for provider, llm in chain:
+        model = getattr(llm, "model_name", None) or getattr(llm, "model", None) or "?"
+        started = _time.time()
+        try:
+            reply = await _asyncio.wait_for(llm.ainvoke("Reply with the single word OK."), timeout=30)
+            text = agents_module._response_text(reply).strip()
+            rows.append({"provider": provider, "model": str(model), "ok": bool(text),
+                         "detail": f"replied in {_time.time() - started:.1f}s: {text[:40]!r}"})
+        except Exception as exc:
+            rows.append({"provider": provider, "model": str(model), "ok": False,
+                         "detail": f"{type(exc).__name__}: {_redact(exc)}"})
+    return rows
+
+
+def _render_ai_connection_check(cb: dict) -> None:
+    with st.expander("🔧 AI connection check", expanded=False):
+        found = {key: bool(_find_secret(key)) for key in _LLM_ENV_KEYS if key.endswith("_API_KEY")}
+        st.caption(
+            "Keys found in Secrets: "
+            + ", ".join(f"{k.replace('_API_KEY', '').title()} {'✅' if v else '❌'}" for k, v in found.items())
+            + "  ·  Models: "
+            + ", ".join(f"{k}={os.environ.get(k) or 'default'}" for k in ("GROQ_MODEL", "GEMINI_MODEL", "CEREBRAS_MODEL"))
+        )
+        if st.button("Test AI connection", key="cb_test_ai"):
+            with st.spinner("Contacting each AI provider…"):
+                rows = _run_async(_probe_providers(cb["agents"]), timeout=200)
+            for row in rows:
+                line = f"**{row['provider']}** (`{row['model']}`): {row['detail']}"
+                (st.success if row["ok"] else st.error)(line)
+            if any(row["ok"] for row in rows):
+                st.info("At least one provider works, so the chatbot can answer. Failing ones are skipped automatically.")
+
+
 def _init_state() -> None:
     st.session_state.setdefault("cb_last_req_id", None)
     st.session_state.setdefault("cb_last_resp", None)
@@ -554,6 +607,7 @@ def render_clinical_chatbot_page() -> None:
             "then click Save. (Locally, use the clinical_chatbot/.env file.) Basic responses and "
             "safety checks still work, but full AI answers need one of these keys."
         )
+    _render_ai_connection_check(cb)
 
     user = st.session_state.get("current_user", {}) or {}
     pid = str(user.get("user_id") or "patient-self")
