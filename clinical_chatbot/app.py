@@ -23,7 +23,7 @@ from mcp_tools import clear_appointments, get_patient_list, get_doctor_list, get
 # frontend loads no matter what directory the app was launched from.
 BASE_DIR = Path(__file__).resolve().parent
 
-CHATBOT_BUILD_ID = "pk-lang-v11"
+CHATBOT_BUILD_ID = "pk-lang-v12"
 app = FastAPI(title="CDSS Agent Orchestrator API")
 
 @app.middleware("http")

@@ -4300,7 +4300,7 @@ def agentic_diagnostic_page() -> None:
         height=1100,
         scrolling=True,
     )
-CHATBOT_BUILD_ID = "pk-lang-v11"
+CHATBOT_BUILD_ID = "pk-lang-v12"
 
 
 def _clinical_chatbot_health(port: int) -> dict | None:
