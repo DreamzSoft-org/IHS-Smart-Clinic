@@ -6930,6 +6930,50 @@ def consultation_mode_guidance(value: object) -> str:
     }.get(_consultation_mode_key(value), "")
 
 
+BOOKING_SPECIALTIES = [
+    "General Physician (GP)",
+    "Neurology",
+    "Cardiology",
+    "Dermatology",
+    "Pediatrics",
+    "Gynecology",
+    "Orthopedics",
+    "ENT",
+    "Psychiatry",
+    "Gastroenterology",
+    "Pulmonology",
+    "Endocrinology (Diabetes)",
+    "Urology",
+    "Nephrology",
+    "Ophthalmology",
+    "Oncology",
+    "Dentistry",
+]
+
+
+def _specialty_key(value: object) -> str:
+    """Loose match key so 'Neurologist', 'neurology' and 'Neuro' line up."""
+    text = clean_text(value).casefold()
+    if not text:
+        return ""
+    if "(gp)" in text or text in {"gp", "general physician", "general practitioner"}:
+        return "gp"
+    text = text.split(" (")[0].strip()
+    for suffix in ("ologist", "ology", "ician", "ics", "ist", "y"):
+        if text.endswith(suffix) and len(text) - len(suffix) >= 4:
+            return text[: -len(suffix)]
+    return text
+
+
+def _specialty_matches(wanted: str, doctor_specialty: object) -> bool:
+    have = _specialty_key(doctor_specialty)
+    if not wanted or not have:
+        return False
+    if len(wanted) <= 3 or len(have) <= 3:  # GP, ENT: whole-word match only
+        return wanted == have or wanted in have.split()
+    return wanted in have or have in wanted
+
+
 def web_clinic_booking_page() -> None:
     top_navigation("Web Clinic; Book a Doctor")
 
@@ -7240,21 +7284,55 @@ def web_clinic_booking_page() -> None:
             unsafe_allow_html=True,
         )
 
-    with col_right, st.form("booking_form", clear_on_submit=False, border=True):
+    with col_right, st.container(border=True):
         st.markdown('<div class="section-heading"><span class="bar"></span>Your details</div>', unsafe_allow_html=True)
 
         try:
             cb_db = _load_chatbot_db()
-            doctors = cb_db.get_doctor_list() if hasattr(cb_db, "get_doctor_list") else []
+            all_doctors = cb_db.get_doctor_list() if hasattr(cb_db, "get_doctor_list") else []
         except Exception:
-            doctors = []
-        doctor_names = [d.get("name") or d.get("doctor_name") or f"Doctor {i+1}"
-                        for i, d in enumerate(doctors)] if doctors else []
+            all_doctors = []
+
+        # Specialty picker sits outside the form so changing it filters the
+        # doctor list immediately (widgets inside st.form don't rerun).
+        specialty_options = list(BOOKING_SPECIALTIES)
+        for doc in all_doctors:
+            doc_specialty = clean_text(doc.get("specialty"))
+            if doc_specialty and doc_specialty.casefold() not in {
+                s.casefold() for s in specialty_options
+            }:
+                specialty_options.append(doc_specialty)
+        chosen_specialty = st.selectbox(
+            "Specialty",
+            ["Any specialty"] + specialty_options,
+            key="booking_specialty_select",
+            help="Pick the kind of doctor you need, e.g. Neurology for brain and nerve problems.",
+        )
+
+        if chosen_specialty == "Any specialty":
+            doctors = list(all_doctors)
+        else:
+            wanted = _specialty_key(chosen_specialty)
+            doctors = [
+                d for d in all_doctors
+                if _specialty_matches(wanted, d.get("specialty"))
+            ]
+
+        doctor_names = []
+        for i, d in enumerate(doctors):
+            name = d.get("name") or d.get("doctor_name") or f"Doctor {i+1}"
+            doc_specialty = clean_text(d.get("specialty"))
+            doctor_names.append(f"{name} ({doc_specialty})" if doc_specialty else name)
         doctor_choice = st.selectbox(
             "Doctor",
             (doctor_names + ["Any available"]) if doctor_names else ["Any available"],
             key="booking_doctor_select",
         )
+        if chosen_specialty != "Any specialty" and not doctors:
+            st.caption(
+                f"No {chosen_specialty} doctor is listed yet. Book with “Any available” "
+                "and the clinic will assign a suitable specialist."
+            )
         chosen_doctor_id = "auto"
         chosen_doctor_name = ""
         if doctors and doctor_choice != "Any available":
@@ -7264,6 +7342,8 @@ def web_clinic_booking_page() -> None:
         elif doctors and doctor_choice == "Any available":
             chosen_doctor_id = str(doctors[0].get("patient_id", "auto"))
             chosen_doctor_name = str(doctors[0].get("name", ""))
+
+    with col_right, st.form("booking_form", clear_on_submit=False, border=True):
         appt_date = st.date_input("Preferred date", key="booking_date")
         appt_time = st.select_slider(
             "Preferred time",
@@ -7278,6 +7358,10 @@ def web_clinic_booking_page() -> None:
         submitted = st.form_submit_button("Confirm booking →", use_container_width=True, type="primary")
         specialty = "GP" if doctor_tier.startswith("GP") else "Specialist"
 
+    booked_specialist = specialty
+    if chosen_specialty != "Any specialty":
+        booked_specialist = f"{specialty} - {chosen_specialty}"
+
     if submitted:
         if not phone.strip():
             st.error("A contact phone/WhatsApp is required.")
@@ -7287,7 +7371,7 @@ def web_clinic_booking_page() -> None:
                 record = cb_db.create_appointment(
                     patient_id=user_id,
                     doctor_id=chosen_doctor_id,
-                    specialist=specialty,
+                    specialist=booked_specialist,
                     date=f"{appt_date} {appt_time}",
                     duration_minutes=30,
                     reason=reason or f"Consult via {consultation_mode}",
@@ -7318,7 +7402,7 @@ def web_clinic_booking_page() -> None:
                 )
                 wa_msg = _wa_receipt_message(
                     user_id,
-                    f"{specialty} consult ({consultation_mode}) on {appt_date} {appt_time}",
+                    f"{booked_specialist} consult ({consultation_mode}) on {appt_date} {appt_time}",
                     fee,
                     booking_id or f"BKG-{user_id}",
                 )
