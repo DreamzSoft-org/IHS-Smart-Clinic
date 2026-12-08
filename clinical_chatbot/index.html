@@ -399,7 +399,7 @@
 
   <script>
     const API_BASE = '';
-    const UI_BUILD = 'pk-lang-v10';
+    const UI_BUILD = 'pk-lang-v11';
 
     // Agent calls can go through a fallback chain of several LLM providers
     // server-side, each with its own timeout, so this needs real headroom;
@@ -488,7 +488,18 @@
       genericError: 'Something went wrong processing that. Please try again.',
       yes: 'Yes',
       no: 'No',
+      bookingRedirect: 'Appointments are booked through the IHS Smart Clinic dashboard. Open Web Clinic Booking, choose your doctor, date and consultation mode, then upload your payment receipt there to confirm. I can still help with symptom checking, medication guidance and any other questions.',
+      tagAppointment: 'Appointment',
+      tagError: 'Error',
+      tagEmergency: 'Emergency',
+      tagAssessment: 'Assessment',
     };
+    // Message tags ('Error', 'Appointment', ...) are passed around in English
+    // and shown in the selected language.
+    const TAG_KEYS = { Appointment: 'tagAppointment', Error: 'tagError', Emergency: 'tagEmergency', Assessment: 'tagAssessment' };
+    function tagLabel(tag) {
+      return TAG_KEYS[tag] ? t(TAG_KEYS[tag]) : tag;
+    }
     let UI = { ...UI_EN };
     function t(key, vars) {
       let text = UI[key] || UI_EN[key] || key;
@@ -511,7 +522,12 @@
             const data = await res.json();
             if (res.ok && data && data.strings) {
               UI = { ...UI_EN, ...data.strings };
-              localStorage.setItem(cacheKey, JSON.stringify(data.strings));
+              // Cache only a real translation; an all-English fallback (e.g.
+              // the AI service was busy) must be retried next time.
+              const translated = Object.keys(UI_EN).filter(k => data.strings[k] && data.strings[k] !== UI_EN[k]).length;
+              if (translated >= Object.keys(UI_EN).length / 2) {
+                localStorage.setItem(cacheKey, JSON.stringify(data.strings));
+              }
             }
           }
         } catch (err) {
@@ -1191,7 +1207,7 @@
       const log = document.getElementById('chatLog');
       const div = document.createElement('div');
       div.className = 'fade-in flex justify-start';
-      const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${tag}</span><br>` : '';
+      const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${escapeHtml(tagLabel(tag))}</span><br>` : '';
       div.innerHTML = `<div dir="auto" class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-2.5 text-sm max-w-lg whitespace-pre-wrap shadow-sm">${tagHtml}${escapeHtml(text)}</div>`;
       log.appendChild(div); log.scrollTop = log.scrollHeight;
     }
@@ -1204,7 +1220,7 @@
       const log = document.getElementById('chatLog');
       const div = document.createElement('div');
       div.className = 'fade-in flex justify-start';
-      const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${tag}</span>` : '';
+      const tagHtml = tag ? `<span class="inline-block mb-1.5 px-2 py-0.5 tag-teal rounded text-xs font-semibold">${escapeHtml(tagLabel(tag))}</span>` : '';
       div.innerHTML = `<div dir="auto" class="bubble-bot rounded-2xl rounded-bl-sm px-4 py-3 text-sm max-w-lg shadow-sm space-y-2">${tagHtml}${html}</div>`;
       log.appendChild(div); log.scrollTop = log.scrollHeight;
       return div;
@@ -1403,13 +1419,7 @@
     // it just points patients to the place where payment is confirmed.
     function showBookingRedirect() {
       unlockInput();
-      addBotMessage(
-        'Appointments are booked through the IHS Smart Clinic dashboard. ' +
-        'Open Web Clinic Booking, choose your doctor, date and consultation mode, ' +
-        'then upload your payment receipt there to confirm. ' +
-        'I can still help with symptom checking and medication guidance.',
-        'Appointment'
-      );
+      addBotMessage(t('bookingRedirect'), 'Appointment');
       lastRoute = null;
       saveSession();
     }

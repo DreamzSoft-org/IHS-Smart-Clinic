@@ -22,6 +22,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langgraph.prebuilt import create_react_agent
 
 import database as db
+from ui_translations import STATIC_UI_TRANSLATIONS
 
 # Only imported directly (not via MCP) because these are deliberately NOT
 # left to the agent's discretion:
@@ -281,8 +282,9 @@ async def translate_ui_strings(strings: dict, preferred_language: Optional[str])
 
     result = {}
     pending = {}
+    static = STATIC_UI_TRANSLATIONS.get(language, {})
     for key, text in clean.items():
-        cached = _UI_TRANSLATION_CACHE.get((language, key, text))
+        cached = static.get(text) or _UI_TRANSLATION_CACHE.get((language, key, text))
         if cached:
             result[key] = cached
         else:
@@ -296,9 +298,11 @@ async def translate_ui_strings(strings: dict, preferred_language: Optional[str])
         logger.warning("UI translation unavailable: %s", exc)
         providers = []
     keys = list(pending)
-    # Small batches keep each request well inside provider output limits.
-    for start in range(0, len(keys), 25):
-        batch = {k: pending[k] for k in keys[start:start + 25]}
+    # Small batches: text in Urdu-script languages costs several times more
+    # tokens than English, and a reply cut off at the provider's output limit
+    # is invalid JSON, which used to drop the whole page back to English.
+    for start in range(0, len(keys), 6):
+        batch = {k: pending[k] for k in keys[start:start + 6]}
         for provider, llm_instance in providers:
             try:
                 response = await asyncio.wait_for(
@@ -1970,7 +1974,7 @@ _INTENT_CLASSIFIER_SYSTEM_PROMPT = """You classify a patient's chat message into
 
 Categories:
 - "symptom": clearly describes a new or ongoing health complaint/symptom they want assessed (e.g. "I have a headache", "my stomach hurts", "not feeling well since yesterday")
-- "appointment_management": about an appointment they already have or want to change; rescheduling, cancelling, changing the date/time/mode/slot, or asking what's booked (e.g. "can we change the slot?", "I need to cancel", "move my appointment to tomorrow")
+- "appointment_management": ONLY an action on their own booking: rescheduling, cancelling, changing the date/time/mode/slot, or asking what they have booked (e.g. "can we change the slot?", "I need to cancel", "move my appointment to tomorrow", "show my appointments"). A general question that merely mentions an appointment ("what should I bring to my appointment?", "how do I book an appointment?", "how much does a consultation cost?") is "general_chat", not this.
 - "health_question": asks for general health information, wellness or prevention guidance, an explanation of a condition/term, or general medication information, without describing a personal symptom that needs assessment (e.g. "What is blood pressure?", "What causes diabetes?", "How does insulin work?", "Can ibuprofen affect blood pressure?")
 - "general_chat": greetings, small talk, thanks, questions about you (the assistant) or the clinic, and ANY ordinary question or request that is not about the patient's own health (e.g. "hi", "salam", "kya haal hai", "who are you?", "what can you do?", "tell me a joke", "what is the capital of Pakistan?", "how do I make chai?", "explain what AI is")
 - "unclear": only for text you genuinely cannot understand; garbled/typo'd text or cryptic abbreviations that don't clearly fit another category
@@ -2075,15 +2079,18 @@ async def _resolve_intent(text: str) -> str:
     back to the narrow appointment-keyword regex and returns 'unclear' rather
     than silently assuming an unrecognized message is a symptom.
     """
-    if _looks_like_appointment_management(text):
-        return "appointment_management"
     if _looks_like_general_health_question(text):
         return "health_question"
 
+    # The LLM decides first: a question that merely mentions the word
+    # "appointment" ("what should I bring to my appointment?") is a normal
+    # question, not a request to manage a booking.
     intent = await _classify_message_intent(text)
     if intent is not None:
         return intent
     logger.warning("All LLM providers unavailable for intent classification; falling back to keyword heuristic.")
+    if _looks_like_appointment_management(text):
+        return "appointment_management"
     return "unclear"
 
 
@@ -2244,6 +2251,7 @@ GENERAL_CHAT_SYSTEM_PROMPT = """You are "Sehat Assistant", the friendly AI assis
 
 How to reply:
 - Greetings and small talk (hi, salam, Assalam o Alaikum, how are you, thanks, ok): reply warmly and naturally like a person would (for "Assalam o Alaikum" reply "Wa Alaikum Assalam"), in one or two sentences, then briefly ask how you can help today.
+- Booking facts (never invent other steps or buttons): appointments are booked only on the IHS Smart Clinic dashboard under "Web Clinic Booking": choose the doctor, date and consultation mode (in-clinic, video or phone), then upload the payment receipt there to confirm. You cannot book, change or cancel appointments inside this chat. For a visit, patients usually bring their CNIC, previous prescriptions, current medicines and any recent lab reports.
 - Questions about you: you are the clinic's AI care assistant. You can chat, answer general questions, check symptoms, give general medication guidance, explain lab reports, and point patients to appointment booking. You are not a doctor.
 - Any other ordinary question or request (general knowledge, how-to, maths, cooking, technology, writing help, etc.): actually answer it, correctly and concisely. Do NOT refuse just because it is not medical, and do NOT redirect to health topics instead of answering.
 - If the message is about the patient's OWN health or symptoms, do not diagnose; give a short, caring reply and invite them to describe their symptoms so the clinic's symptom checker can assess them. If they describe possible immediate danger (severe chest pain, trouble breathing, stroke signs, heavy bleeding, overdose, self-harm), tell them to call 1122 (Rescue, Pakistan) or go to the nearest emergency department now.
