@@ -48,7 +48,42 @@ _INIT_LOCK = threading.Lock()
 
 # --- environment / credentials ------------------------------------------------
 
-def _ensure_cloud_env() -> None:
+def _find_secret(key: str):
+    """Return a secret by name, wherever it was pasted in the Secrets editor.
+
+    A key pasted below a TOML table header (e.g. under [service_account]) ends
+    up inside that table instead of at the top level, which made the app say
+    "No AI provider is configured" although the key was there. Top level wins;
+    otherwise any table is searched (case-insensitive name match).
+    """
+    try:
+        secrets = st.secrets
+        value = secrets.get(key)
+        if value is None:
+            value = next((secrets[k] for k in secrets.keys() if str(k).upper() == key), None)
+    except Exception:
+        return None
+    if value is not None and not hasattr(value, "keys"):
+        return value
+    try:
+        for name in secrets.keys():
+            table = secrets[name]
+            if hasattr(table, "keys"):
+                for inner in table.keys():
+                    if str(inner).upper() == key and not hasattr(table[inner], "keys"):
+                        return table[inner]
+    except Exception:
+        pass
+    return None
+
+
+def _ensure_cloud_env() -> bool:
+    """Copy provider settings from Streamlit secrets into os.environ.
+
+    Runs on every chatbot page render (cheap), so keys added in the Secrets
+    editor are picked up without restarting the app. Returns True when an LLM
+    setting changed, so the caller can rebuild the cached provider chain.
+    """
     # Streamlit keeps empty placeholder provider keys in os.environ from
     # secrets.toml. python-dotenv's default override=False skips keys that
     # already exist even when empty, so fill only the empty ones explicitly.
@@ -64,18 +99,18 @@ def _ensure_cloud_env() -> None:
         cfg = st.secrets.get("google_config", {})
     except Exception:
         cfg = {}
-    gs = cfg.get("google_sheet", {}) if isinstance(cfg, dict) else {}
-    if isinstance(gs, dict) and gs.get("spreadsheet_id"):
+    gs = cfg.get("google_sheet", {}) if hasattr(cfg, "get") else {}
+    if hasattr(gs, "get") and gs.get("spreadsheet_id"):
         os.environ.setdefault("GOOGLE_SHEET_ID", str(gs["spreadsheet_id"]))
+    changed = False
     for key in _LLM_ENV_KEYS:
-        if os.environ.get(key):
-            continue
-        try:
-            value = st.secrets.get(key)
-        except Exception:
-            value = None
-        if value:
-            os.environ[key] = str(value)
+        value = _find_secret(key)
+        value = str(value).strip().strip('"').strip("'").strip() if value is not None else ""
+        # A non-empty secret always wins, so an updated key replaces an old one.
+        if value and os.environ.get(key) != value:
+            os.environ[key] = value
+            changed = True
+    return changed
 
 
 def _resolve_service_account_file() -> str:
@@ -506,12 +541,18 @@ def render_clinical_chatbot_page() -> None:
         st.code(str(exc))
         return
 
+    # Pick up keys added/changed in the Secrets editor since the backend was
+    # loaded; the provider chain is cached, so rebuild it when they change.
+    if _ensure_cloud_env():
+        cb["agents"]._llm_chain_cache = None
+
     if not _configured_provider_names():
         st.warning(
-            "No AI provider is configured yet. Add GROQ_API_KEY, CEREBRAS_API_KEY, "
-            "GEMINI_API_KEY or OPENROUTER_API_KEY to your secrets (or the clinical_chatbot/.env "
-            "file locally). Basic responses and safety checks still work, but full AI answers "
-            "need one of these keys."
+            "No AI provider is configured yet. In Streamlit Cloud open App settings -> Secrets and "
+            "add, at the very TOP of the box (above any [section] line), for example:\n\n"
+            'GROQ_API_KEY = "gsk_..."\n\nGEMINI_API_KEY = "AIza..."\n\n'
+            "then click Save. (Locally, use the clinical_chatbot/.env file.) Basic responses and "
+            "safety checks still work, but full AI answers need one of these keys."
         )
 
     user = st.session_state.get("current_user", {}) or {}
