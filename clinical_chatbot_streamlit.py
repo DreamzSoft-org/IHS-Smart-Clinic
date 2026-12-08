@@ -56,25 +56,75 @@ def _find_secret(key: str):
     "No AI provider is configured" although the key was there. Top level wins;
     otherwise any table is searched (case-insensitive name match).
     """
-    try:
-        secrets = st.secrets
-        value = secrets.get(key)
-        if value is None:
-            value = next((secrets[k] for k in secrets.keys() if str(k).upper() == key), None)
-    except Exception:
-        return None
-    if value is not None and not hasattr(value, "keys"):
-        return value
-    try:
-        for name in secrets.keys():
-            table = secrets[name]
-            if hasattr(table, "keys"):
-                for inner in table.keys():
-                    if str(inner).upper() == key and not hasattr(table[inner], "keys"):
-                        return table[inner]
-    except Exception:
-        pass
+    wanted = {_norm_name(key)} | _KEY_ALIASES.get(key, set())
+    entries, _ = _flatten_secrets()
+    # Shallowest match wins (top level before anything inside a [section]).
+    for path, value in sorted(entries, key=lambda item: item[0].count(".")):
+        if _norm_name(path.rsplit(".", 1)[-1]) in wanted and str(value).strip():
+            return value
     return None
+
+
+def _norm_name(name: str) -> str:
+    return "".join(ch for ch in str(name).upper() if ch.isalnum())
+
+
+# Common alternative names people use for the same key in the Secrets box.
+_KEY_ALIASES = {
+    "GROQ_API_KEY": {"GROQAPIKEY", "GROQKEY", "GROQAPI", "GROQ"},
+    "GEMINI_API_KEY": {"GEMINIAPIKEY", "GEMINIKEY", "GEMINI", "GOOGLEAPIKEY", "GOOGLEGEMINIAPIKEY", "GOOGLEAIAPIKEY"},
+    "OPENROUTER_API_KEY": {"OPENROUTERAPIKEY", "OPENROUTERKEY"},
+    "CEREBRAS_API_KEY": {"CEREBRASAPIKEY", "CEREBRASKEY"},
+}
+
+
+def _flatten_secrets():
+    """All scalar secrets as (dotted.path, value), plus a load error if any.
+
+    A TOML syntax error anywhere in the Secrets box makes Streamlit drop ALL
+    secrets; the error text is returned so the page can show it.
+    """
+    entries = []
+    try:
+        root = st.secrets
+        names = list(root.keys())
+    except Exception as exc:  # missing or unparsable secrets
+        return [], f"{type(exc).__name__}: {exc}"[:300]
+
+    def walk(node, prefix, depth):
+        for name in list(node.keys()):
+            value = node[name]
+            path = f"{prefix}.{name}" if prefix else str(name)
+            if hasattr(value, "keys"):
+                if depth < 3:
+                    walk(value, path, depth + 1)
+            else:
+                entries.append((path, value))
+
+    try:
+        walk(root, "", 0)
+    except Exception as exc:
+        return entries, f"{type(exc).__name__}: {exc}"[:300]
+    if not names:
+        return [], "The Secrets box for this app is empty."
+    return entries, None
+
+
+def _secrets_overview() -> str:
+    """Names (never values) of what this app can see in its Secrets."""
+    entries, error = _flatten_secrets()
+    if error:
+        return f"Secrets could not be read: {error}"
+    # The standard service-account fields are listed as one item; anything
+    # else (e.g. an API key pasted under [service_account]) is shown by name.
+    sa_fields = {"type", "project_id", "private_key_id", "private_key", "client_email", "client_id",
+                 "auth_uri", "token_uri", "auth_provider_x509_cert_url", "client_x509_cert_url",
+                 "universe_domain"}
+    names = [path for path, _ in entries
+             if not (path.startswith("service_account.") and path.split(".", 1)[1] in sa_fields)]
+    if any(path.startswith("service_account.") for path, _ in entries):
+        names.append("service_account (Google login)")
+    return "Names this app sees in its Secrets: " + (", ".join(names) or "none")
 
 
 def _ensure_cloud_env() -> bool:
@@ -607,6 +657,7 @@ def render_clinical_chatbot_page() -> None:
             "then click Save. (Locally, use the clinical_chatbot/.env file.) Basic responses and "
             "safety checks still work, but full AI answers need one of these keys."
         )
+        st.caption(_secrets_overview())
     _render_ai_connection_check(cb)
 
     user = st.session_state.get("current_user", {}) or {}
