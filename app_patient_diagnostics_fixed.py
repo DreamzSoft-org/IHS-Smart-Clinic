@@ -2318,6 +2318,11 @@ REGISTRATION_REQUEST_HEADERS = [
     "patient_id",
     "created_at",
     "notes",
+    # Filled in by the admin approval step. Kept on the request so the clinic
+    # can re-send the login details later instead of losing them after the
+    # one-time success message.
+    "username",
+    "temp_password",
 ]
 
 
@@ -2348,11 +2353,17 @@ def get_registration_requests_worksheet():
     if not first_row:
         worksheet.append_row(REGISTRATION_REQUEST_HEADERS, value_input_option="RAW")
     elif first_row != REGISTRATION_REQUEST_HEADERS:
-        if first_row == REGISTRATION_REQUEST_HEADERS[: len(first_row)]:
+        # Older sheets were created before the username/temp_password columns
+        # existed. Treat blank trailing header cells as missing so the sheet is
+        # upgraded in place instead of raising on every admin page load.
+        existing_headers = list(first_row)
+        while existing_headers and not existing_headers[-1]:
+            existing_headers.pop()
+        if existing_headers == REGISTRATION_REQUEST_HEADERS[: len(existing_headers)]:
             worksheet.resize(cols=len(REGISTRATION_REQUEST_HEADERS))
             for column_number, header in enumerate(
-                REGISTRATION_REQUEST_HEADERS[len(first_row) :],
-                start=len(first_row) + 1,
+                REGISTRATION_REQUEST_HEADERS[len(existing_headers) :],
+                start=len(existing_headers) + 1,
             ):
                 worksheet.update_cell(1, column_number, header)
         else:
@@ -2410,6 +2421,8 @@ def create_registration_request(details: dict[str, str]) -> str:
         "",
         datetime.now().strftime("%Y-%m-%d %H:%M"),
         "",
+        "",  # username (assigned on approval)
+        "",  # temp_password (assigned on approval)
     ]
     worksheet.append_row(values, value_input_option="RAW")
     return request_id
@@ -2451,6 +2464,43 @@ def update_registration_request(
             f"A{row_number}:{chr(ord('A') + len(REGISTRATION_REQUEST_HEADERS) - 1)}{row_number}",
             value_input_option="RAW",
         )
+        st.cache_resource.clear()
+        return True
+    except Exception:
+        return False
+
+
+def delete_registration_request(
+    request_id: str, row_number: int | None = None
+) -> bool:
+    """Permanently remove one registration request row.
+
+    The row number captured from the clicked card is preferred so a duplicate
+    request id cannot delete the wrong row. Deleting a request never deletes
+    the patient login that was already created from it.
+    """
+    try:
+        worksheet = get_registration_requests_worksheet()
+        target = None
+        if row_number is not None:
+            for row in list_registration_requests():
+                if (
+                    int(row["row"]) == int(row_number)
+                    and clean_text(row["request_id"]).casefold()
+                    == clean_text(request_id).casefold()
+                ):
+                    target = row
+                    break
+        if target is None:
+            for row in list_registration_requests():
+                if clean_text(row["request_id"]).casefold() == clean_text(
+                    request_id
+                ).casefold():
+                    target = row
+                    break
+        if target is None:
+            return False
+        worksheet.delete_rows(int(target["row"]))
         st.cache_resource.clear()
         return True
     except Exception:
@@ -5776,15 +5826,27 @@ def _render_service_assignment_tab() -> None:
                 st.warning("Receipt file is missing from this machine.")
                 continue
             receipt_bytes = receipt_path.read_bytes()
-            if receipt_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-                st.image(str(receipt_path), use_container_width=True)
-            st.download_button(
-                "Download receipt",
-                data=receipt_bytes,
-                file_name=receipt_path.name,
-                key=f"download_receipt_{record['row']}",
-                use_container_width=True,
-            )
+            view_col, download_col = st.columns(2)
+            with view_col:
+                if st.button(
+                    "🖼️ View receipt",
+                    key=f"view_service_receipt_{record['row']}",
+                    use_container_width=True,
+                    type="primary",
+                ):
+                    _registration_receipt_dialog(
+                        str(receipt_path),
+                        f"{record['patient_name']} · {service_label}",
+                        f"service_{record['row']}",
+                    )
+            with download_col:
+                st.download_button(
+                    "⬇️ Download receipt",
+                    data=receipt_bytes,
+                    file_name=receipt_path.name,
+                    key=f"download_receipt_{record['row']}",
+                    use_container_width=True,
+                )
 
 
 def _render_clinic_requests_tab() -> None:
@@ -6143,6 +6205,8 @@ def _approve_one_registration_request(
         row_number=row_number,
         status="approved",
         patient_id=user_id,
+        username=username,
+        temp_password=temp_password,
     ):
         raise RuntimeError(
             "The account was created but the request status could not be saved. "
@@ -6168,13 +6232,100 @@ def _approve_one_registration_request(
     }
 
 
+@st.dialog("Payment receipt", width="large")
+def _registration_receipt_dialog(
+    receipt_path: str, title: str, key_suffix: str
+) -> None:
+    """Show a receipt full-size in a popup instead of a squeezed inline image."""
+    import streamlit.components.v1 as components
+
+    path = Path(receipt_path)
+    st.markdown(f"**{title}**")
+    if not path.is_file():
+        st.warning("Receipt file is missing from this machine.")
+        return
+
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+        components.html(
+            '<iframe src="data:application/pdf;base64,'
+            + encoded
+            + '" style="width:100%;height:70vh;border:0;border-radius:12px;"></iframe>',
+            height=620,
+        )
+    elif suffix in {".jpg", ".jpeg", ".png", ".webp"}:
+        st.image(str(path), use_container_width=True)
+    else:
+        st.info("Preview is not available for this file type. Download it to open.")
+
+    st.download_button(
+        "⬇️ Download receipt",
+        data=path.read_bytes(),
+        file_name=path.name,
+        key=f"receipt_dialog_download_{key_suffix}",
+        use_container_width=True,
+    )
+
+
+_REGISTRATION_REQUESTS_CSS = """
+<style>
+    /* White cards + blue actions for the Registration Requests tab. Scoped to
+       the per-request containers so other admin tabs are untouched. */
+    div[class*="st-key-reg_req_card_"] {
+        background: #ffffff !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 16px !important;
+        padding: 18px 20px !important;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
+        margin-bottom: 16px !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"] {
+        background: #2563eb !important;
+        border-color: #2563eb !important;
+        color: #ffffff !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"]:hover {
+        background: #1d4ed8 !important;
+        border-color: #1d4ed8 !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-secondary"] {
+        background: #eff6ff !important;
+        border-color: #bfdbfe !important;
+        color: #1d4ed8 !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-secondary"]:hover {
+        background: #dbeafe !important;
+        border-color: #93c5fd !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid="stLinkButton"] a {
+        background: #eff6ff !important;
+        border-color: #bfdbfe !important;
+        color: #1d4ed8 !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton"]:disabled {
+        background: #f1f5f9 !important;
+        border-color: #e2e8f0 !important;
+        color: #94a3b8 !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid="stExpander"] details {
+        background: #f8fafc !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 12px !important;
+    }
+</style>
+"""
+
+
 def _render_registration_requests_tab() -> None:
-    """Review submitted patient details + receipts, then create the login."""
+    """Review, correct and approve submitted patient registration requests."""
+    st.markdown(_REGISTRATION_REQUESTS_CSS, unsafe_allow_html=True)
     st.subheader("Registration Requests (create accounts after payment)")
     st.caption(
         "Patients submit their details and receipt here; no login exists until "
-        "you verify the payment and approve the request. Each approval affects "
-        "only the request whose button you click."
+        "you verify the payment and approve the request. You can correct the "
+        "details, view the full receipt, or delete a request before or after "
+        "approval."
     )
 
     requests = list_registration_requests()
@@ -6187,15 +6338,67 @@ def _render_registration_requests_tab() -> None:
     )
     st.caption(f"{pending_count} pending · {len(requests)} total requests")
 
+    show_filter = st.radio(
+        "Show requests",
+        ["All", "Pending", "Approved"],
+        horizontal=True,
+        key="reg_req_filter",
+    )
+    if show_filter == "Pending":
+        requests = [
+            row
+            for row in requests
+            if clean_text(row.get("status")).casefold() != "approved"
+        ]
+    elif show_filter == "Approved":
+        requests = [
+            row
+            for row in requests
+            if clean_text(row.get("status")).casefold() == "approved"
+        ]
+
+    # Pending requests first; newest first inside each group.
+    requests = sorted(
+        requests,
+        key=lambda row: (
+            clean_text(row.get("status")).casefold() == "approved",
+            clean_text(row.get("created_at")),
+        ),
+    )
+
+    if not requests:
+        st.info(f"No {show_filter.lower()} requests to show.")
+        return
+
     for row in requests:
         request_id = clean_text(row["request_id"])
-        status = clean_text(row.get("status")).title() or "Pending"
-        label = (
-            f"{clean_text(row.get('full_name')) or 'Unnamed'}; {request_id}; {status}"
+        row_number = int(row.get("row") or 0)
+        is_approved = clean_text(row.get("status")).casefold() == "approved"
+        card_key = (
+            "reg_req_card_"
+            + str(row_number)
+            + "_"
+            + re.sub(r"[^a-z0-9]+", "_", request_id.casefold()).strip("_")
         )
-        with st.expander(label, expanded=(status.casefold() == "pending")):
-            detail_cols = st.columns(2)
-            with detail_cols[0]:
+        name = clean_text(row.get("full_name")) or "Unnamed patient"
+        created = clean_text(row.get("created_at")) or "N/A"
+        receipt_value = clean_text(row.get("receipt_file"))
+        receipt_path = BASE_DIR / receipt_value if receipt_value else None
+        receipt_ready = bool(receipt_path and receipt_path.is_file())
+
+        with st.container(key=card_key):
+            head_left, head_right = st.columns([4, 1.5])
+            with head_left:
+                st.markdown(f"#### {name}")
+                st.caption(f"`{request_id}` · Submitted {created}")
+            with head_right:
+                if is_approved:
+                    st.success("✅ Approved")
+                else:
+                    st.warning("🕓 Pending review")
+
+            detail_left, detail_right = st.columns(2)
+            with detail_left:
                 st.markdown(
                     f"**CNIC:** {clean_text(row.get('cnic')) or 'N/A'}  \n"
                     f"**Phone:** {clean_text(row.get('phone')) or 'N/A'}  \n"
@@ -6204,84 +6407,312 @@ def _render_registration_requests_tab() -> None:
                     f"(Age {clean_text(row.get('age')) or 'N/A'})  \n"
                     f"**Gender:** {clean_text(row.get('gender')) or 'N/A'}"
                 )
-            with detail_cols[1]:
+            with detail_right:
                 st.markdown(
                     f"**Blood group:** {clean_text(row.get('blood_group')) or 'N/A'}  \n"
                     f"**Address:** {clean_text(row.get('address')) or 'N/A'}  \n"
                     f"**Emergency:** {clean_text(row.get('emergency_contact_name')) or 'N/A'} "
                     f"/ {clean_text(row.get('emergency_contact_phone')) or 'N/A'}  \n"
-                    f"**Preferred username:** {clean_text(row.get('preferred_username')) or 'N/A'}  \n"
-                    f"**Submitted:** {clean_text(row.get('created_at')) or 'N/A'}"
+                    f"**Preferred username:** {clean_text(row.get('preferred_username')) or 'N/A'}"
                 )
 
-            receipt_value = clean_text(row.get("receipt_file"))
-            if receipt_value:
-                receipt_path = BASE_DIR / receipt_value
-                if receipt_path.is_file():
-                    if receipt_path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-                        st.image(str(receipt_path), use_container_width=True)
+            receipt_left, receipt_right = st.columns([1, 1])
+            with receipt_left:
+                if receipt_ready:
+                    if st.button(
+                        "🖼️ View receipt",
+                        key=f"view_receipt_{card_key}",
+                        use_container_width=True,
+                        type="primary",
+                    ):
+                        _registration_receipt_dialog(
+                            str(receipt_path),
+                            f"{name} · {request_id}",
+                            card_key,
+                        )
+                elif receipt_value:
+                    st.warning("Receipt file is missing from this machine.")
+                else:
+                    st.caption("No receipt uploaded with this request yet.")
+            with receipt_right:
+                if receipt_ready:
                     st.download_button(
                         "⬇️ Download receipt",
                         data=receipt_path.read_bytes(),
                         file_name=receipt_path.name,
-                        key=f"admin_request_receipt_{request_id}",
+                        key=f"admin_request_receipt_{card_key}",
                         use_container_width=True,
                     )
-                else:
-                    st.warning("Receipt file is missing from this machine.")
-            else:
-                st.caption("No receipt uploaded with this request yet.")
 
             notes_value = clean_text(row.get("notes"))
             if notes_value:
                 st.caption(f"Verification note: {notes_value}")
 
-            whatsapp_verified = False
-            whatsapp_ref = ""
-            if not receipt_value:
-                st.info(
-                    "No receipt file was uploaded. If the patient sent the receipt "
-                    "to the clinic on WhatsApp, confirm it below to approve the "
-                    "registration."
-                )
-                whatsapp_verified = st.checkbox(
-                    "I verified the bank transfer on WhatsApp",
-                    key=f"wa_verified_{request_id}",
-                )
-                whatsapp_ref = st.text_input(
-                    "WhatsApp / transaction reference (optional)",
-                    placeholder="e.g. last 4 digits of transaction ID",
-                    key=f"wa_ref_{request_id}",
-                )
+            if is_approved:
+                patient_id_value = clean_text(row.get("patient_id")) or "N/A"
+                username_value = clean_text(row.get("username"))
+                password_value = clean_text(row.get("temp_password"))
+                st.divider()
+                st.markdown("##### Login details")
+                cred_left, cred_right = st.columns(2)
+                with cred_left:
+                    st.markdown("**Patient ID**")
+                    st.code(patient_id_value)
+                    st.markdown("**Username**")
+                    st.code(username_value or "Not recorded")
+                with cred_right:
+                    st.markdown("**Temporary password**")
+                    st.code(password_value or "Not recorded")
 
-            if status.casefold() == "approved":
-                st.success(
-                    f"Account created; Patient ID: **{clean_text(row.get('patient_id')) or 'N/A'}**"
-                )
-                continue
-
-            if st.button(
-                f"✅ Approve & create account; {request_id}",
-                key=f"approve_request_{request_id}",
-                use_container_width=True,
-                type="primary",
-            ):
-                try:
-                    approval = _approve_one_registration_request(
-                        row,
-                        receipt_value,
-                        whatsapp_verified,
-                        whatsapp_ref,
+                if username_value or password_value:
+                    st.caption(
+                        "These credentials are stored on the request so you can "
+                        "resend them later. Ask the patient to change the "
+                        "temporary password after the first login."
                     )
-                except ValueError as error:
-                    st.warning(str(error))
-                except Exception as error:
-                    st.error(f"Request {request_id} could not be approved.")
-                    with st.expander("Technical error"):
-                        st.code(str(error))
+                    if username_value and password_value:
+                        import urllib.parse
+
+                        phone_digits = "".join(
+                            ch for ch in clean_text(row.get("phone")) if ch.isdigit()
+                        )
+                        if phone_digits.startswith("0"):
+                            phone_digits = "92" + phone_digits[1:]
+                        elif phone_digits and not phone_digits.startswith("92"):
+                            phone_digits = "92" + phone_digits
+                        credentials = (
+                            f"Assalamualaikum {name}, your IHS patient account is ready.\n"
+                            f"Patient ID: {patient_id_value}\n"
+                            f"Username: {username_value}\n"
+                            f"Temporary password: {password_value}\n"
+                            "Please log in and change your password. JazakAllah."
+                        )
+                        if phone_digits:
+                            st.link_button(
+                                "📲 Send login details on WhatsApp",
+                                f"https://wa.me/{phone_digits}?text={urllib.parse.quote(credentials)}",
+                                use_container_width=True,
+                            )
                 else:
-                    st.session_state["admin_action_notice"] = approval
+                    st.info(
+                        "This request was approved before credentials were stored. "
+                        "The password cannot be recovered; reset it from the "
+                        "patient account instead."
+                    )
+            else:
+                if not receipt_value:
+                    st.info(
+                        "No receipt file was uploaded. If the patient sent the receipt "
+                        "to the clinic on WhatsApp, confirm it below before approving."
+                    )
+
+                with st.expander("✏️ Edit request details"):
+                    gender_options = [
+                        "Male",
+                        "Female",
+                        "Other",
+                        "Prefer not to say",
+                    ]
+                    current_gender = clean_text(row.get("gender"))
+                    if current_gender and current_gender not in gender_options:
+                        gender_options.append(current_gender)
+                    blood_options = [
+                        "Unknown",
+                        "A+",
+                        "A-",
+                        "B+",
+                        "B-",
+                        "AB+",
+                        "AB-",
+                        "O+",
+                        "O-",
+                    ]
+                    current_blood = clean_text(row.get("blood_group"))
+                    if current_blood and current_blood not in blood_options:
+                        blood_options.append(current_blood)
+
+                    with st.form(f"edit_reg_request_{card_key}"):
+                        edit_left, edit_right = st.columns(2)
+                        with edit_left:
+                            edit_name = st.text_input(
+                                "Full name",
+                                value=clean_text(row.get("full_name")),
+                                key=f"edit_name_{card_key}",
+                            )
+                            edit_cnic = st.text_input(
+                                "CNIC",
+                                value=clean_text(row.get("cnic")),
+                                key=f"edit_cnic_{card_key}",
+                            )
+                            edit_phone = st.text_input(
+                                "Phone / WhatsApp",
+                                value=clean_text(row.get("phone")),
+                                key=f"edit_phone_{card_key}",
+                            )
+                            edit_email = st.text_input(
+                                "Email",
+                                value=clean_text(row.get("email")),
+                                key=f"edit_email_{card_key}",
+                            )
+                            edit_username = st.text_input(
+                                "Preferred username",
+                                value=clean_text(row.get("preferred_username")),
+                                key=f"edit_username_{card_key}",
+                            )
+                        with edit_right:
+                            edit_dob = st.text_input(
+                                "Date of birth (YYYY-MM-DD)",
+                                value=clean_text(row.get("date_of_birth")),
+                                key=f"edit_dob_{card_key}",
+                            )
+                            edit_age = st.text_input(
+                                "Age",
+                                value=clean_text(row.get("age")),
+                                key=f"edit_age_{card_key}",
+                            )
+                            edit_gender = st.selectbox(
+                                "Gender",
+                                gender_options,
+                                index=gender_options.index(current_gender)
+                                if current_gender in gender_options
+                                else 0,
+                                key=f"edit_gender_{card_key}",
+                            )
+                            edit_blood = st.selectbox(
+                                "Blood group",
+                                blood_options,
+                                index=blood_options.index(current_blood)
+                                if current_blood in blood_options
+                                else 0,
+                                key=f"edit_blood_{card_key}",
+                            )
+                            edit_address = st.text_input(
+                                "Address / city",
+                                value=clean_text(row.get("address")),
+                                key=f"edit_address_{card_key}",
+                            )
+
+                        edit_em_left, edit_em_right = st.columns(2)
+                        with edit_em_left:
+                            edit_emergency_name = st.text_input(
+                                "Emergency contact name",
+                                value=clean_text(row.get("emergency_contact_name")),
+                                key=f"edit_emergency_name_{card_key}",
+                            )
+                        with edit_em_right:
+                            edit_emergency_phone = st.text_input(
+                                "Emergency contact number",
+                                value=clean_text(row.get("emergency_contact_phone")),
+                                key=f"edit_emergency_phone_{card_key}",
+                            )
+
+                        edit_saved = st.form_submit_button(
+                            "💾 Save changes",
+                            use_container_width=True,
+                            type="primary",
+                        )
+
+                    if edit_saved:
+                        if not edit_name.strip() or not edit_phone.strip():
+                            st.warning("Full name and phone are required.")
+                        elif edit_email.strip() and not valid_email(edit_email):
+                            st.warning("Enter a valid email address.")
+                        else:
+                            normalized_edit_username = normalize_username(edit_username)
+                            if edit_username.strip() and not re.fullmatch(
+                                r"[a-z0-9_.-]{3,30}", normalized_edit_username
+                            ):
+                                st.warning(
+                                    "Username must be 3-30 characters "
+                                    "(letters, numbers, _, . or -)."
+                                )
+                            elif update_registration_request(
+                                request_id,
+                                row_number=row_number,
+                                full_name=edit_name.strip(),
+                                cnic=edit_cnic.strip(),
+                                phone=edit_phone.strip(),
+                                email=edit_email.strip(),
+                                date_of_birth=edit_dob.strip(),
+                                age=edit_age.strip(),
+                                gender=edit_gender,
+                                blood_group=edit_blood,
+                                address=edit_address.strip(),
+                                emergency_contact_name=edit_emergency_name.strip(),
+                                emergency_contact_phone=edit_emergency_phone.strip(),
+                                preferred_username=normalized_edit_username,
+                            ):
+                                st.session_state["admin_action_notice"] = (
+                                    f"Updated request {request_id}."
+                                )
+                                st.rerun()
+                            else:
+                                st.error(
+                                    "Could not save the changes. Check Google Sheets "
+                                    "access and try again."
+                                )
+
+                whatsapp_verified = False
+                whatsapp_ref = ""
+                if not receipt_value:
+                    whatsapp_verified = st.checkbox(
+                        "I verified the bank transfer on WhatsApp",
+                        key=f"wa_verified_{card_key}",
+                    )
+                    whatsapp_ref = st.text_input(
+                        "WhatsApp / transaction reference (optional)",
+                        placeholder="e.g. last 4 digits of transaction ID",
+                        key=f"wa_ref_{card_key}",
+                    )
+
+                if st.button(
+                    f"✅ Approve & create account; {request_id}",
+                    key=f"approve_request_{card_key}",
+                    use_container_width=True,
+                    type="primary",
+                ):
+                    try:
+                        approval = _approve_one_registration_request(
+                            row,
+                            receipt_value,
+                            whatsapp_verified,
+                            whatsapp_ref,
+                        )
+                    except ValueError as error:
+                        st.warning(str(error))
+                    except Exception as error:
+                        st.error(f"Request {request_id} could not be approved.")
+                        with st.expander("Technical error"):
+                            st.code(str(error))
+                    else:
+                        st.session_state["admin_action_notice"] = approval
+                        st.rerun()
+
+            st.divider()
+            if is_approved:
+                st.caption(
+                    "Deleting this request removes it from the list but does not "
+                    "delete the patient login that was already created."
+                )
+            delete_confirmed = st.checkbox(
+                "I understand this permanently deletes this request.",
+                key=f"confirm_delete_{card_key}",
+            )
+            if st.button(
+                "🗑️ Delete request",
+                key=f"delete_request_{card_key}",
+                use_container_width=True,
+                disabled=not delete_confirmed,
+            ):
+                if delete_registration_request(request_id, row_number=row_number):
+                    st.session_state["admin_action_notice"] = (
+                        f"Deleted request {request_id}."
+                    )
                     st.rerun()
+                else:
+                    st.error(
+                        "Could not delete this request. Refresh the page and try again."
+                    )
 
 
 # ---------------------------------------------------------
