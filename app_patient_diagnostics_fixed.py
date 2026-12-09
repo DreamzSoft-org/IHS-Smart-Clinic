@@ -6275,15 +6275,30 @@ _REGISTRATION_REQUESTS_CSS = """
     div[class*="st-key-reg_req_card_"] {
         background: #ffffff !important;
         border: 1px solid #e2e8f0 !important;
-        border-radius: 16px !important;
-        padding: 18px 20px !important;
-        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08) !important;
-        margin-bottom: 16px !important;
+        border-radius: 14px !important;
+        padding: 10px 14px !important;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06) !important;
+        margin-bottom: 8px !important;
+    }
+    /* Keep the compact cards compact: tighter gaps and paragraphs. */
+    div[class*="st-key-reg_req_card_"] [data-testid="stVerticalBlock"] {
+        gap: 0.3rem !important;
+    }
+    div[class*="st-key-reg_req_card_"] .stMarkdown,
+    div[class*="st-key-reg_req_card_"] .stMarkdown p {
+        margin-bottom: 0.1rem !important;
+        line-height: 1.35 !important;
+    }
+    div[class*="st-key-reg_req_card_"] .stMarkdown p:last-child {
+        margin-bottom: 0 !important;
     }
     div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"] {
         background: #2563eb !important;
         border-color: #2563eb !important;
         color: #ffffff !important;
+        min-height: 2rem !important;
+        padding: 0.2rem 0.6rem !important;
+        font-size: 0.8rem !important;
     }
     div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"]:hover {
         background: #1d4ed8 !important;
@@ -6293,6 +6308,9 @@ _REGISTRATION_REQUESTS_CSS = """
         background: #eff6ff !important;
         border-color: #bfdbfe !important;
         color: #1d4ed8 !important;
+        min-height: 2rem !important;
+        padding: 0.2rem 0.6rem !important;
+        font-size: 0.8rem !important;
     }
     div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-secondary"]:hover {
         background: #dbeafe !important;
@@ -6302,19 +6320,149 @@ _REGISTRATION_REQUESTS_CSS = """
         background: #eff6ff !important;
         border-color: #bfdbfe !important;
         color: #1d4ed8 !important;
+        min-height: 2rem !important;
+        padding: 0.2rem 0.6rem !important;
+        font-size: 0.8rem !important;
+    }
+    div[class*="st-key-reg_req_card_"] [data-testid="stPopoverButton"] button,
+    div[class*="st-key-reg_req_card_"] button[data-testid="stPopoverButton"] {
+        background: #eff6ff !important;
+        border-color: #bfdbfe !important;
+        color: #1d4ed8 !important;
+        min-height: 2rem !important;
+        padding: 0.2rem 0.6rem !important;
+        font-size: 0.8rem !important;
+    }
+    div[class*="st-key-reg_req_card_"] button[data-testid="stPopoverButton"]:hover {
+        background: #dbeafe !important;
+        border-color: #93c5fd !important;
     }
     div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton"]:disabled {
         background: #f1f5f9 !important;
         border-color: #e2e8f0 !important;
         color: #94a3b8 !important;
     }
+    div[class*="st-key-reg_req_card_"] details summary {
+        padding-top: 0.35rem !important;
+        padding-bottom: 0.35rem !important;
+    }
     div[class*="st-key-reg_req_card_"] [data-testid="stExpander"] details {
         background: #f8fafc !important;
         border: 1px solid #e2e8f0 !important;
-        border-radius: 12px !important;
+        border-radius: 10px !important;
+    }
+    /* Phone screens: let the action buttons wrap into two rows instead of
+       squeezing four tiny buttons side by side. */
+    @media (max-width: 640px) {
+        div[class*="st-key-reg_req_actions_"] [data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+            gap: 0.4rem !important;
+        }
+        div[class*="st-key-reg_req_actions_"] [data-testid="stHorizontalBlock"]
+            > [data-testid="stColumn"] {
+            flex: 1 1 calc(50% - 0.4rem) !important;
+            min-width: 0 !important;
+            width: auto !important;
+        }
     }
 </style>
 """
+
+
+def _render_registration_delete_control(
+    card_key: str, request_id: str, row_number: int, is_approved: bool
+) -> None:
+    """Collapsed delete action so the request card stays compact."""
+    with st.popover("🗑️ Delete"):
+        st.caption(
+            "Permanently delete this request?"
+            + (" The patient login is not deleted." if is_approved else "")
+        )
+        confirmed = st.checkbox("I understand", key=f"confirm_delete_{card_key}")
+        if st.button(
+            "Delete permanently",
+            key=f"delete_request_{card_key}",
+            type="primary",
+            use_container_width=True,
+            disabled=not confirmed,
+        ):
+            if delete_registration_request(request_id, row_number=row_number):
+                st.session_state["admin_action_notice"] = (
+                    f"Deleted request {request_id}."
+                )
+                st.rerun()
+            else:
+                st.error("Could not delete this request. Refresh and try again.")
+
+
+def _render_registration_action_row(
+    card_key: str,
+    name: str,
+    request_id: str,
+    row_number: int,
+    is_approved: bool,
+    receipt_path,
+    receipt_ready: bool,
+    phone_digits: str,
+    credentials: str,
+    approve_callback=None,
+) -> None:
+    """One compact row of actions; empty slots are never rendered."""
+    actions = []
+    if receipt_ready:
+        actions.extend(["view", "download"])
+    if not is_approved:
+        actions.append("approve")
+    elif phone_digits and credentials:
+        actions.append("whatsapp")
+    actions.append("delete")
+
+    with st.container(key=f"reg_req_actions_{card_key}"):
+        columns = st.columns(len(actions))
+        for action, column in zip(actions, columns):
+            with column:
+                if action == "view":
+                    if st.button(
+                        "🖼️ View",
+                        key=f"view_receipt_{card_key}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        _registration_receipt_dialog(
+                            str(receipt_path),
+                            f"{name} · {request_id}",
+                            card_key,
+                        )
+                elif action == "download":
+                    st.download_button(
+                        "⬇️ Receipt",
+                        data=receipt_path.read_bytes(),
+                        file_name=receipt_path.name,
+                        key=f"admin_request_receipt_{card_key}",
+                        use_container_width=True,
+                    )
+                elif action == "approve":
+                    if st.button(
+                        "✅ Approve",
+                        key=f"approve_request_{card_key}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        if approve_callback is not None:
+                            approve_callback()
+                elif action == "whatsapp":
+                    import urllib.parse
+
+                    st.link_button(
+                        "📲 WhatsApp",
+                        f"https://wa.me/{phone_digits}?text={urllib.parse.quote(credentials)}",
+                        key=f"wa_link_{card_key}",
+                        use_container_width=True,
+                    )
+                elif action == "delete":
+                    _render_registration_delete_control(
+                        card_key, request_id, row_number, is_approved
+                    )
 
 
 def _render_registration_requests_tab() -> None:
@@ -6387,124 +6535,133 @@ def _render_registration_requests_tab() -> None:
         receipt_ready = bool(receipt_path and receipt_path.is_file())
 
         with st.container(key=card_key):
-            head_left, head_right = st.columns([4, 1.5])
-            with head_left:
-                st.markdown(f"#### {name}")
-                st.caption(f"`{request_id}` · Submitted {created}")
-            with head_right:
-                if is_approved:
-                    st.success("✅ Approved")
-                else:
-                    st.warning("🕓 Pending review")
+            status_label = "✅ Approved" if is_approved else "🕓 Pending"
+            st.markdown(
+                f"**{name}** &nbsp;·&nbsp; {status_label} &nbsp;·&nbsp; "
+                f"`{request_id}` &nbsp;·&nbsp; {created}"
+            )
 
-            detail_left, detail_right = st.columns(2)
-            with detail_left:
-                st.markdown(
-                    f"**CNIC:** {clean_text(row.get('cnic')) or 'N/A'}  \n"
-                    f"**Phone:** {clean_text(row.get('phone')) or 'N/A'}  \n"
-                    f"**Email:** {clean_text(row.get('email')) or 'N/A'}  \n"
-                    f"**DOB:** {clean_text(row.get('date_of_birth')) or 'N/A'} "
-                    f"(Age {clean_text(row.get('age')) or 'N/A'})  \n"
-                    f"**Gender:** {clean_text(row.get('gender')) or 'N/A'}"
-                )
-            with detail_right:
-                st.markdown(
-                    f"**Blood group:** {clean_text(row.get('blood_group')) or 'N/A'}  \n"
-                    f"**Address:** {clean_text(row.get('address')) or 'N/A'}  \n"
-                    f"**Emergency:** {clean_text(row.get('emergency_contact_name')) or 'N/A'} "
-                    f"/ {clean_text(row.get('emergency_contact_phone')) or 'N/A'}  \n"
-                    f"**Preferred username:** {clean_text(row.get('preferred_username')) or 'N/A'}"
-                )
-
-            receipt_left, receipt_right = st.columns([1, 1])
-            with receipt_left:
-                if receipt_ready:
-                    if st.button(
-                        "🖼️ View receipt",
-                        key=f"view_receipt_{card_key}",
-                        use_container_width=True,
-                        type="primary",
-                    ):
-                        _registration_receipt_dialog(
-                            str(receipt_path),
-                            f"{name} · {request_id}",
-                            card_key,
-                        )
-                elif receipt_value:
-                    st.warning("Receipt file is missing from this machine.")
-                else:
-                    st.caption("No receipt uploaded with this request yet.")
-            with receipt_right:
-                if receipt_ready:
-                    st.download_button(
-                        "⬇️ Download receipt",
-                        data=receipt_path.read_bytes(),
-                        file_name=receipt_path.name,
-                        key=f"admin_request_receipt_{card_key}",
-                        use_container_width=True,
-                    )
+            st.caption(
+                f"CNIC {clean_text(row.get('cnic')) or 'N/A'} · "
+                f"Phone {clean_text(row.get('phone')) or 'N/A'} · "
+                f"Email {clean_text(row.get('email')) or 'N/A'} · "
+                f"DOB {clean_text(row.get('date_of_birth')) or 'N/A'} "
+                f"(age {clean_text(row.get('age')) or 'N/A'}) · "
+                f"Gender {clean_text(row.get('gender')) or 'N/A'}"
+            )
+            st.caption(
+                f"Blood {clean_text(row.get('blood_group')) or 'N/A'} · "
+                f"Address {clean_text(row.get('address')) or 'N/A'} · "
+                f"Emergency {clean_text(row.get('emergency_contact_name')) or 'N/A'}"
+                f" / {clean_text(row.get('emergency_contact_phone')) or 'N/A'} · "
+                f"Username {clean_text(row.get('preferred_username')) or 'N/A'}"
+            )
 
             notes_value = clean_text(row.get("notes"))
             if notes_value:
-                st.caption(f"Verification note: {notes_value}")
+                st.caption(f"Note: {notes_value}")
+
+            whatsapp_verified = False
+            whatsapp_ref = ""
+            if not is_approved and not receipt_value:
+                verify_col, ref_col = st.columns([1.4, 2])
+                with verify_col:
+                    whatsapp_verified = st.checkbox(
+                        "Verified on WhatsApp",
+                        key=f"wa_verified_{card_key}",
+                    )
+                with ref_col:
+                    whatsapp_ref = st.text_input(
+                        "Transaction reference (optional)",
+                        key=f"wa_ref_{card_key}",
+                        placeholder="Transaction reference (optional)",
+                        label_visibility="collapsed",
+                    )
 
             if is_approved:
                 patient_id_value = clean_text(row.get("patient_id")) or "N/A"
                 username_value = clean_text(row.get("username"))
                 password_value = clean_text(row.get("temp_password"))
-                st.divider()
-                st.markdown("##### Login details")
-                cred_left, cred_right = st.columns(2)
-                with cred_left:
-                    st.markdown("**Patient ID**")
-                    st.code(patient_id_value)
-                    st.markdown("**Username**")
-                    st.code(username_value or "Not recorded")
-                with cred_right:
-                    st.markdown("**Temporary password**")
-                    st.code(password_value or "Not recorded")
-
                 if username_value or password_value:
+                    st.markdown(
+                        f"**Login** · ID `{patient_id_value}` · "
+                        f"user `{username_value or 'not recorded'}` · "
+                        f"temp password `{password_value or 'not recorded'}`"
+                    )
                     st.caption(
-                        "These credentials are stored on the request so you can "
-                        "resend them later. Ask the patient to change the "
-                        "temporary password after the first login."
+                        "Stored on the request so it can be resent; ask the "
+                        "patient to change it after the first login."
                     )
-                    if username_value and password_value:
-                        import urllib.parse
-
-                        phone_digits = "".join(
-                            ch for ch in clean_text(row.get("phone")) if ch.isdigit()
-                        )
-                        if phone_digits.startswith("0"):
-                            phone_digits = "92" + phone_digits[1:]
-                        elif phone_digits and not phone_digits.startswith("92"):
-                            phone_digits = "92" + phone_digits
-                        credentials = (
-                            f"Assalamualaikum {name}, your IHS patient account is ready.\n"
-                            f"Patient ID: {patient_id_value}\n"
-                            f"Username: {username_value}\n"
-                            f"Temporary password: {password_value}\n"
-                            "Please log in and change your password. JazakAllah."
-                        )
-                        if phone_digits:
-                            st.link_button(
-                                "📲 Send login details on WhatsApp",
-                                f"https://wa.me/{phone_digits}?text={urllib.parse.quote(credentials)}",
-                                use_container_width=True,
-                            )
                 else:
-                    st.info(
-                        "This request was approved before credentials were stored. "
-                        "The password cannot be recovered; reset it from the "
-                        "patient account instead."
+                    st.caption(
+                        "Approved before credentials were stored; reset the "
+                        "password from the patient account if needed."
                     )
+
+                phone_digits = ""
+                credentials = ""
+                if username_value and password_value:
+                    phone_digits = "".join(
+                        ch for ch in clean_text(row.get("phone")) if ch.isdigit()
+                    )
+                    if phone_digits.startswith("0"):
+                        phone_digits = "92" + phone_digits[1:]
+                    elif phone_digits and not phone_digits.startswith("92"):
+                        phone_digits = "92" + phone_digits
+
+                    credentials = (
+                        f"Assalamualaikum {name}, your IHS patient account is ready.\n"
+                        f"Patient ID: {patient_id_value}\n"
+                        f"Username: {username_value}\n"
+                        f"Temporary password: {password_value}\n"
+                        "Please log in and change your password. JazakAllah."
+                    )
+
+                _render_registration_action_row(
+                    card_key,
+                    name,
+                    request_id,
+                    row_number,
+                    is_approved=True,
+                    receipt_path=receipt_path,
+                    receipt_ready=receipt_ready,
+                    phone_digits=phone_digits,
+                    credentials=credentials,
+                )
             else:
-                if not receipt_value:
-                    st.info(
-                        "No receipt file was uploaded. If the patient sent the receipt "
-                        "to the clinic on WhatsApp, confirm it below before approving."
-                    )
+                if receipt_value and not receipt_ready:
+                    st.caption("The uploaded receipt file is missing on this machine.")
+
+                def _approve_pending_request() -> None:
+                    try:
+                        approval = _approve_one_registration_request(
+                            row,
+                            receipt_value,
+                            whatsapp_verified,
+                            whatsapp_ref,
+                        )
+                    except ValueError as error:
+                        st.warning(str(error))
+                    except Exception as error:
+                        st.error(f"Request {request_id} could not be approved.")
+                        with st.expander("Technical error"):
+                            st.code(str(error))
+                    else:
+                        st.session_state["admin_action_notice"] = approval
+                        st.rerun()
+
+                _render_registration_action_row(
+                    card_key,
+                    name,
+                    request_id,
+                    row_number,
+                    is_approved=False,
+                    receipt_path=receipt_path,
+                    receipt_ready=receipt_ready,
+                    phone_digits="",
+                    credentials="",
+                    approve_callback=_approve_pending_request,
+                )
 
                 with st.expander("✏️ Edit request details"):
                     gender_options = [
@@ -6651,68 +6808,6 @@ def _render_registration_requests_tab() -> None:
                                     "Could not save the changes. Check Google Sheets "
                                     "access and try again."
                                 )
-
-                whatsapp_verified = False
-                whatsapp_ref = ""
-                if not receipt_value:
-                    whatsapp_verified = st.checkbox(
-                        "I verified the bank transfer on WhatsApp",
-                        key=f"wa_verified_{card_key}",
-                    )
-                    whatsapp_ref = st.text_input(
-                        "WhatsApp / transaction reference (optional)",
-                        placeholder="e.g. last 4 digits of transaction ID",
-                        key=f"wa_ref_{card_key}",
-                    )
-
-                if st.button(
-                    f"✅ Approve & create account; {request_id}",
-                    key=f"approve_request_{card_key}",
-                    use_container_width=True,
-                    type="primary",
-                ):
-                    try:
-                        approval = _approve_one_registration_request(
-                            row,
-                            receipt_value,
-                            whatsapp_verified,
-                            whatsapp_ref,
-                        )
-                    except ValueError as error:
-                        st.warning(str(error))
-                    except Exception as error:
-                        st.error(f"Request {request_id} could not be approved.")
-                        with st.expander("Technical error"):
-                            st.code(str(error))
-                    else:
-                        st.session_state["admin_action_notice"] = approval
-                        st.rerun()
-
-            st.divider()
-            if is_approved:
-                st.caption(
-                    "Deleting this request removes it from the list but does not "
-                    "delete the patient login that was already created."
-                )
-            delete_confirmed = st.checkbox(
-                "I understand this permanently deletes this request.",
-                key=f"confirm_delete_{card_key}",
-            )
-            if st.button(
-                "🗑️ Delete request",
-                key=f"delete_request_{card_key}",
-                use_container_width=True,
-                disabled=not delete_confirmed,
-            ):
-                if delete_registration_request(request_id, row_number=row_number):
-                    st.session_state["admin_action_notice"] = (
-                        f"Deleted request {request_id}."
-                    )
-                    st.rerun()
-                else:
-                    st.error(
-                        "Could not delete this request. Refresh the page and try again."
-                    )
 
 
 # ---------------------------------------------------------
