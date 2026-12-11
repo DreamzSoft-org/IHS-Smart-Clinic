@@ -2095,14 +2095,14 @@ SERVICE_KEY_TO_LABEL = {
     "clinical_chatbot": "Smart Clinic Symptom Checker; Rs. 560",
     "appointment_booking": "Appointment Booking; Rs. 560",
     "doctor_gp": "GP Consultation; Rs. 1,000",
-    "doctor_specialist": "Specialist Consultation; Rs. 2,250",
+    "doctor_specialist": "Specialist Consultation; Rs. 2,500",
     "clinic_slot_bundle": "100 Registration Slots; Rs. 14,000",
     "clinic_records_bundle": "Screening & Records (100 patients); Rs. 28,000",
     "clinic_diagnostics": "Full Initial Diagnostics (clinic); Rs. 560 / patient",
     "clinic_specialty_diagnostics": "Specialty Diagnostics (clinic); Rs. 560 / patient",
     "clinic_appointment_booking": "Appointment Booking (clinic); Rs. 280 / patient",
     "clinic_doctor_gp": "GP Consultation (clinic); Rs. 1,000 / patient",
-    "clinic_doctor_specialist": "Specialist Consultation (clinic); Rs. 2,250 / patient",
+    "clinic_doctor_specialist": "Specialist Consultation (clinic); Rs. 2,500 / patient",
     "doctor_ai_diagnostics": "Full AI Diagnostics (doctor); Rs. 560 / patient",
     "doctor_specialty_diagnostics": "Specialty AI Diagnostics (doctor); Rs. 560 / patient",
     "doctor_appointment_booking": "Appointment Booking (doctor); 30% of consult fee",
@@ -4188,7 +4188,7 @@ PRICING_PLANS = {
         ("Specialty diagnostics", "Heart, stroke, breast, etc.", 840, "specialty_diagnostics"),
         ("Appointment booking", "Book a doctor consultation", 560, "appointment_booking"),
         ("Doctor consultation; GP", "Chat / Telephonic / Video / In-patient / Home visit", 1000, "doctor_gp"),
-        ("Doctor consultation; Specialist", "Chat / Telephonic / Video / In-patient / Home visit", 2250, "doctor_specialist"),
+        ("Doctor consultation; Specialist", "Chat / Telephonic / Video / In-patient / Home visit", 2500, "doctor_specialist"),
     ],
     "clinic": [
         ("100 registration slots", "Per 100 slots; pay once", 14000, "clinic_slot_bundle"),
@@ -4197,7 +4197,7 @@ PRICING_PLANS = {
         ("Specialty diagnostics / patient", "Clinic pays IHS", 560, "clinic_specialty_diagnostics"),
         ("Appointment booking / patient", "Clinic pays IHS", 280, "clinic_appointment_booking"),
         ("GP consultation / patient", "Clinic pays IHS 20% of GP fee", 1000, "clinic_doctor_gp"),
-        ("Specialist consultation / patient", "Clinic pays IHS 20% of specialist fee", 2250, "clinic_doctor_specialist"),
+        ("Specialist consultation / patient", "Clinic pays IHS 20% of specialist fee", 2500, "clinic_doctor_specialist"),
     ],
     "doctor": [
         ("Full initial AI diagnostics / patient", "Billed to the doctor", 560, "doctor_ai_diagnostics"),
@@ -7430,7 +7430,7 @@ WEB_CLINIC_MODES = [
     "In-Patient (Admission)",
     "Home Visit",
 ]
-WEB_CLINIC_FEE = {"GP": 1000, "Specialist": 2250}
+WEB_CLINIC_FEE = {"GP": 1000, "Specialist": 2500}
 
 
 def _consultation_mode_key(value: object) -> str:
@@ -7607,7 +7607,7 @@ def web_clinic_booking_page() -> None:
           <h1 class="hero-title">Book your doctor in under a minute</h1>
           <div class="hero-sub">
             IHS Medical Web Clinic. Pick your clinic, doctor and consultation mode;
-            GP Rs. 1,000 · Specialist Rs. 2,250. WhatsApp, telephonic, video, in-patient or home visit.
+            GP Rs. 1,000 · Specialist Rs. 2,500. WhatsApp, telephonic, video, in-patient or home visit.
           </div>
           <div class="hero-chip">● 5 consultation modes · 15-minute slots · verified doctors</div>
         </div>
@@ -7772,7 +7772,7 @@ def web_clinic_booking_page() -> None:
         <div class="section-card" style="margin-top:12px;">
           <div class="section-heading"><span class="bar"></span>How would you like to consult?</div>
           <div style="color:#334155; font-size:0.9rem; line-height:1.5;">
-            Choose a doctor tier and consultation mode. GP Rs. 1,000 · Specialist Rs. 2,250.
+            Choose a doctor tier and consultation mode. GP Rs. 1,000 · Specialist Rs. 2,500.
           </div>
         </div>
         """,
@@ -7785,7 +7785,7 @@ def web_clinic_booking_page() -> None:
         st.markdown('<div class="section-heading"><span class="bar"></span>Your consultation</div>', unsafe_allow_html=True)
 
         doctor_tier = st.radio("Doctor tier",
-                               ["GP (Rs. 1,000)", "Specialist (Rs. 2,250)"],
+                               ["GP (Rs. 1,000)", "Specialist (Rs. 2,500)"],
                                key="booking_doctor_tier", horizontal=True)
 
         consultation_mode = st.radio(
@@ -8414,7 +8414,7 @@ def dashboard_page() -> None:
         tool_card(
             "🤝",
             "Book a Doctor Appointment",
-            "Web Clinic; WhatsApp Chat, Telephonic, Video, In-Patient, or Home Visit. GP Rs. 1,000 · Specialist Rs. 2,250.",
+            "Web Clinic; WhatsApp Chat, Telephonic, Video, In-Patient, or Home Visit. GP Rs. 1,000 · Specialist Rs. 2,500.",
             ready=True,
         )
         if service_card_unlocked("appointment_booking"):

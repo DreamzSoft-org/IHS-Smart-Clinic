@@ -2,16 +2,16 @@
 
 Prices set by the client (PKR):
   Patient:  Registration 280 · Screening 560 · Full/Specialty diagnostics 840 ·
-            Appointment booking 560 · Doctor consult GP 1000 / Specialist 2250
+            Appointment booking 560 · Doctor consult GP 1000 / Specialist 2500
   Clinic:   Bundle of 100 registration slots 14,000 · 100 screenings 28,000 ·
-            per-patient: diagnostics 560, appointment booking 280, GP 1000 / Specialist 2250
+            per-patient: diagnostics 560, appointment booking 280, GP 1000 / Specialist 2500
   Doctor:   Full/Specialty AI diagnostics 560 per patient · booking 30% of consult fee
 
 IHS takes a 20% commission on doctor consultation fees (IHS_COMMISSION_DOCTOR_FEE).
 """
 
 IHS_DOCTOR_FEE_COMMISSION = 0.20
-# Clinic pays IHS 20% of each doctor consultation fee (in place of flat Rs.1000-2250).
+# Clinic pays IHS 20% of each doctor consultation fee (in place of flat Rs.1000-2500).
 
 PATIENT_SERVICES = {
     "registration": {
@@ -76,7 +76,7 @@ PATIENT_SERVICES = {
     },
     "doctor_specialist": {
         "label": "Doctor Consultation; Specialist",
-        "price": 2250,
+        "price": 2500,
         "category": "patient",
         "description": "Specialist consult (WhatsApp Chat / Telephonic / Video / In-patient / Home visit).",
     },
@@ -121,7 +121,7 @@ CLINIC_SERVICES = {
     },
     "clinic_doctor_specialist": {
         "label": "Specialist Consultation (per patient)",
-        "price": 2250,
+        "price": 2500,
         "category": "clinic",
         "description": "Clinic pays IHS 20% of the Specialist consultation fee.",
     },
