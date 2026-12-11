@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 import re
@@ -2323,6 +2324,10 @@ REGISTRATION_REQUEST_HEADERS = [
     # one-time success message.
     "username",
     "temp_password",
+    # A request can be for a patient or a doctor. Doctors sign up free and
+    # are identified by their PMDC No.
+    "user_type",
+    "pmdc_no",
 ]
 
 
@@ -2396,11 +2401,12 @@ def list_registration_requests() -> list[dict[str, object]]:
 
 
 def create_registration_request(details: dict[str, str]) -> str:
-    """Store a new patient registration request and return its reference."""
+    """Store a new patient or doctor registration request and return its reference."""
     import time
 
     worksheet = get_registration_requests_worksheet()
     request_id = f"REG-{int(time.time() * 1000) % 1000000000:09d}"
+    user_type = clean_text(details.get("user_type")) or "Patient"
     values = [
         request_id,
         clean_text(details.get("full_name")),
@@ -2415,7 +2421,7 @@ def create_registration_request(details: dict[str, str]) -> str:
         clean_text(details.get("emergency_contact_name")),
         clean_text(details.get("emergency_contact_phone")),
         clean_text(details.get("preferred_username")),
-        "280",
+        "0" if user_type.casefold() == "doctor" else "280",
         "pending",
         clean_text(details.get("receipt_file")),
         "",
@@ -2423,6 +2429,8 @@ def create_registration_request(details: dict[str, str]) -> str:
         "",
         "",  # username (assigned on approval)
         "",  # temp_password (assigned on approval)
+        user_type,
+        clean_text(details.get("pmdc_no")),
     ]
     worksheet.append_row(values, value_input_option="RAW")
     return request_id
@@ -5414,6 +5422,38 @@ def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> Non
     emergency_phone = clean_text(info.get("emergency_phone"))
     username = clean_text(info.get("username"))
 
+    user_type = clean_text(info.get("user_type")) or "Patient"
+    pmdc_no = clean_text(info.get("pmdc_no"))
+    if user_type.casefold() == "doctor":
+        st.success(
+            f"Request received. Your reference is **{request_id}**. Save it; "
+            "the clinic needs it to verify your PMDC No."
+        )
+        st.info(
+            "**Next step:** the clinic verifies your PMDC registration and creates "
+            "your doctor login. Doctor accounts are free. Your Doctor ID, username "
+            "and temporary password are sent on WhatsApp."
+        )
+        admin_message = (
+            "Assalamualaikum, new doctor registration request on IHS:\n"
+            f"Reference: {request_id}\n"
+            f"Name: {full_name or '-'}\n"
+            f"PMDC No.: {pmdc_no or '-'}\n"
+            f"WhatsApp / phone: {phone or '-'}\n"
+            f"Email: {email or '-'}\n"
+            f"Preferred username: {username or '-'}\n"
+            "Please verify and create the doctor account."
+        )
+        st.link_button(
+            "📲 Send my details to the clinic on WhatsApp",
+            _wa_link(admin_message),
+            use_container_width=True,
+        )
+        if st.button("Register another account", key=f"{prefix}_new_doctor_request"):
+            st.session_state.pop(_registration_request_state_key(prefix), None)
+            st.rerun()
+        return
+
     st.success(
         f"Request received. Your reference is **{request_id}**. Save it; "
         "the clinic needs it to confirm your registration."
@@ -5508,28 +5548,47 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         """,
         unsafe_allow_html=True,
     )
+    signup_role = st.selectbox(
+        "Register as *",
+        ["Patient", "Doctor"],
+        key=f"{prefix}_role",
+        help="Patients pay the one-time registration fee; doctors join free.",
+    )
+    is_doctor_signup = signup_role == "Doctor"
+    role_title = "doctor account" if is_doctor_signup else "patient account"
+    role_subtitle = (
+        "The clinic verifies your PMDC No. and creates your doctor login"
+        if is_doctor_signup
+        else "The clinic creates your login after verifying the payment"
+    )
     st.markdown(
-        """
+        f"""
         <div style="display:flex; align-items:center; gap:10px; margin:14px 0 2px 0;">
             <div style="width:36px; height:36px; border-radius:11px; background:#eef2ff;
                         color:#4338ca; display:flex; align-items:center; justify-content:center;
                         font-size:1.1rem; flex:none;">📝</div>
             <div>
                 <div style="font-size:1rem; font-weight:800; color:#0f172a; line-height:1.2;">
-                    Request your patient account
+                    Request your {role_title}
                 </div>
                 <div style="font-size:0.72rem; color:#64748b; margin-top:2px;">
-                    The clinic creates your login after verifying the payment
+                    {role_subtitle}
                 </div>
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    st.caption(
-        "Fields marked * are required. Your details are saved in the clinic's "
-        "registration request record; nothing is shared publicly."
-    )
+    if is_doctor_signup:
+        st.caption(
+            "Doctors join free on trial. Fields marked * are required; the clinic "
+            "verifies your PMDC No. before creating your login."
+        )
+    else:
+        st.caption(
+            "Fields marked * are required. Your details are saved in the clinic's "
+            "registration request record; nothing is shared publicly."
+        )
 
     with st.form(f"{prefix}_details_form", border=False):
         st.markdown(
@@ -5575,16 +5634,27 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
             help="Used by the clinic to create your login.",
             key=f"{prefix}_email",
         )
+        doctor_pmdc = ""
+        if is_doctor_signup:
+            doctor_pmdc = st.text_input(
+                "PMDC No. *",
+                placeholder="e.g. 12345",
+                help="Your Pakistan Medical and Dental Council registration number.",
+                key=f"{prefix}_pmdc",
+            )
         address = st.text_input(
             "Address / city",
             placeholder="City, area, full address (optional)",
             key=f"{prefix}_address",
         )
-        blood_group = st.selectbox(
-            "Blood group",
-            ["Unknown", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
-            key=f"{prefix}_blood",
-        )
+        if is_doctor_signup:
+            blood_group = "Unknown"
+        else:
+            blood_group = st.selectbox(
+                "Blood group",
+                ["Unknown", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
+                key=f"{prefix}_blood",
+            )
 
         st.markdown(
             '<div class="reg-section">Account preference</div>',
@@ -5598,25 +5668,34 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         )
         st.caption(
             "Your login and a temporary password are sent on WhatsApp after "
-            "the clinic verifies your Rs. 280 payment."
+            + (
+                "the clinic verifies your PMDC No."
+                if is_doctor_signup
+                else "the clinic verifies your Rs. 280 payment."
+            )
         )
 
-        st.markdown(
-            '<div class="reg-section">Emergency contact <span style="text-transform:none; '
-            'letter-spacing:0; font-weight:600; color:#94a3b8;">(optional)</span></div>',
-            unsafe_allow_html=True,
-        )
-        emergency_col1, emergency_col2 = st.columns(2)
-        with emergency_col1:
-            emergency_name = st.text_input("Contact name", key=f"{prefix}_emergency_name")
-        with emergency_col2:
-            emergency_phone = st.text_input(
-                "Contact number", key=f"{prefix}_emergency_phone"
+        emergency_name = ""
+        emergency_phone = ""
+        if not is_doctor_signup:
+            st.markdown(
+                '<div class="reg-section">Emergency contact <span style="text-transform:none; '
+                'letter-spacing:0; font-weight:600; color:#94a3b8;">(optional)</span></div>',
+                unsafe_allow_html=True,
             )
+            emergency_col1, emergency_col2 = st.columns(2)
+            with emergency_col1:
+                emergency_name = st.text_input(
+                    "Contact name", key=f"{prefix}_emergency_name"
+                )
+            with emergency_col2:
+                emergency_phone = st.text_input(
+                    "Contact number", key=f"{prefix}_emergency_phone"
+                )
 
         st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
         submitted = st.form_submit_button(
-            "Submit registration request",
+            "Submit doctor request" if is_doctor_signup else "Submit registration request",
             use_container_width=True,
             type="primary",
         )
@@ -5625,11 +5704,20 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         return
 
     username_clean = normalize_username(username)
-    if not all([full_name.strip(), cnic_id.strip(), phone.strip(), email.strip()]):
+    if not all([full_name.strip(), phone.strip(), email.strip()]):
         st.warning("Please complete every field marked *.")
         return
-    if not re.fullmatch(r"\d{5}-\d{7}-\d", cnic_id.strip()):
+    if not is_doctor_signup and not cnic_id.strip():
+        st.warning("Please complete every field marked *.")
+        return
+    if cnic_id.strip() and not re.fullmatch(r"\d{5}-\d{7}-\d", cnic_id.strip()):
         st.warning("CNIC must use the format 12345-1234567-1.")
+        return
+    if is_doctor_signup and not normalize_pmdc(doctor_pmdc):
+        st.warning("PMDC No. is required for a doctor request.")
+        return
+    if is_doctor_signup and find_user_by_pmdc(normalize_pmdc(doctor_pmdc)):
+        st.error("A doctor account already exists for this PMDC No.")
         return
     phone_digits = "".join(ch for ch in phone if ch.isdigit())
     if len(phone_digits) < 10:
@@ -5663,6 +5751,8 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
                 "emergency_contact_name": emergency_name.strip(),
                 "emergency_contact_phone": emergency_phone.strip(),
                 "preferred_username": username_clean,
+                "user_type": signup_role,
+                "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
             }
         )
     except Exception as error:
@@ -5685,6 +5775,8 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "emergency_name": emergency_name.strip(),
         "emergency_phone": emergency_phone.strip(),
         "username": username_clean,
+        "user_type": signup_role,
+        "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
     }
     st.rerun()
 
@@ -5849,8 +5941,128 @@ def _render_service_assignment_tab() -> None:
                 )
 
 
+_CLINIC_REQUEST_COLUMNS: list[tuple[str, float]] = [
+    ("Clinic", 1.5),
+    ("Patient / Reference", 1.7),
+    ("Preferred", 1.0),
+    ("Reason", 2.1),
+    ("Contact", 1.3),
+    ("Action", 1.4),
+]
+
+
+def _render_clinic_request_row(row: dict[str, object]) -> None:
+    """One Clinic-in-Box / PHC request as a table row."""
+    mode = str(row.get("consultation_mode", "")).casefold()
+    reference = str(row.get("appointment_id", "")).strip()
+    patient_id = str(row.get("patient_id", "")).strip()
+    specialty = str(row.get("specialist", "")).strip()
+    reason = str(row.get("reason", "")).strip()
+    date_str = str(row.get("date", "")).strip()
+    created = str(row.get("created_at", "")).strip()[:19].replace("T", " ")
+    status = str(row.get("status", "")).strip()
+    phone = str(row.get("contact_phone", "")).strip()
+    phone_digits = "".join(ch for ch in phone if ch.isdigit())
+    if phone_digits.startswith("0"):
+        phone_digits = "92" + phone_digits[1:]
+    elif phone_digits and not phone_digits.startswith("92"):
+        phone_digits = "92" + phone_digits
+
+    clinic_name = (
+        "Smart e-Health Clinic-in-Box"
+        if mode == "clinic-in-box"
+        else "PHC Smart Clinic"
+    )
+    row_key = re.sub(r"[^a-z0-9]+", "_", reference.casefold()).strip("_") or "unknown"
+    fulfilled = status.casefold() == "fulfilled"
+
+    with st.container(key=f"req_row_ccr_{row_key}"):
+        cells = st.columns(
+            [weight for _, weight in _CLINIC_REQUEST_COLUMNS],
+            vertical_alignment="center",
+        )
+        with cells[0]:
+            st.markdown(
+                _table_cell(
+                    "Clinic",
+                    f'<span class="req-name">{html.escape(clinic_name)}</span>',
+                    html.escape(status.title()) if status else "Pending",
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[1]:
+            st.markdown(
+                _table_cell(
+                    "Patient / Reference",
+                    f"<b>{html.escape(patient_id or 'Unknown patient')}</b>",
+                    f"{html.escape(reference)} · {html.escape(created or 'N/A')}",
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[2]:
+            st.markdown(
+                _table_cell("Preferred", html.escape(date_str or "Not set")),
+                unsafe_allow_html=True,
+            )
+        with cells[3]:
+            st.markdown(
+                _table_cell("Reason", html.escape(reason or "No reason given")),
+                unsafe_allow_html=True,
+            )
+        with cells[4]:
+            st.markdown(
+                _table_cell(
+                    "Contact",
+                    f"<b>{html.escape(phone or 'Not provided')}</b>",
+                    html.escape(specialty),
+                ),
+                unsafe_allow_html=True,
+            )
+            if phone_digits:
+                wa_msg = (
+                    f"Assalamualaikum! This is IHS regarding your {clinic_name} request "
+                    f"{reference} (Patient: {patient_id}). "
+                    f"Can you share a bit more detail so we can confirm?"
+                )
+                st.link_button(
+                    "WhatsApp",
+                    f"https://wa.me/{phone_digits}?text={wa_msg}",
+                    use_container_width=True,
+                )
+        with cells[5]:
+            if fulfilled:
+                st.markdown(
+                    _table_cell("Action", "✅ Fulfilled"),
+                    unsafe_allow_html=True,
+                )
+            elif st.button(
+                "✅ Mark fulfilled",
+                key=f"clinicreq_done_{row_key}",
+                type="primary",
+                use_container_width=True,
+            ):
+                try:
+                    cb_db = _load_chatbot_db()
+                    updated = cb_db.update_appointment(
+                        reference, {"status": "fulfilled"}
+                    )
+                    if updated:
+                        st.session_state["admin_action_notice"] = (
+                            f"Marked only request **{reference}** as fulfilled."
+                        )
+                    else:
+                        st.session_state["admin_action_notice"] = (
+                            f"Request {reference} could not be updated. "
+                            "It may have been removed already."
+                        )
+                    st.rerun()
+                except Exception as error:
+                    st.error(f"Could not update: {error}")
+
+
 def _render_clinic_requests_tab() -> None:
     """Admin view of pending Clinic-in-Box and PHC Smart Clinic requests."""
+    st.markdown(_REQUEST_TABLES_CSS, unsafe_allow_html=True)
     st.subheader("Clinic Requests (Clinic-in-Box & PHC Smart Clinic)")
     st.caption(
         "Patients who requested a home service / clinical drive or an in-patient PHC visit. "
@@ -5865,86 +6077,30 @@ def _render_clinic_requests_tab() -> None:
         records = []
 
     modes = {"clinic-in-box", "phc-smart-clinic"}
-    requests = [r for r in (records or [])
-                if str(r.get("consultation_mode", "")).casefold() in modes]
+    requests = [
+        r
+        for r in (records or [])
+        if str(r.get("consultation_mode", "")).casefold() in modes
+    ]
+    missing_reference = [
+        r for r in requests if not str(r.get("appointment_id", "")).strip()
+    ]
+    requests = [r for r in requests if str(r.get("appointment_id", "")).strip()]
 
     if not requests:
         st.info("No clinic requests yet.")
         return
+    if missing_reference:
+        st.warning(
+            f"Skipped {len(missing_reference)} request(s) without a reference; "
+            "they cannot be updated safely."
+        )
 
     requests.sort(key=lambda r: str(r.get("created_at", "")), reverse=True)
-    for row in requests:
-        mode = str(row.get("consultation_mode", "")).casefold()
-        phone = str(row.get("contact_phone", "")).strip()
-        phone_digits = "".join(ch for ch in phone if ch.isdigit())
-        if phone_digits.startswith("0"):
-            phone_digits = "92" + phone_digits[1:]
-        elif phone_digits and not phone_digits.startswith("92"):
-            phone_digits = "92" + phone_digits
-
-        reference = str(row.get("appointment_id", "")).strip()
-        if not reference:
-            st.warning("Skipping a clinic request without a reference. It cannot be updated safely.")
-            continue
-        patient_id = str(row.get("patient_id", "")).strip()
-        specialty = str(row.get("specialist", "")).strip()
-        reason = str(row.get("reason", "")).strip()
-        date_str = str(row.get("date", "")).strip()
-        created = str(row.get("created_at", "")).strip()[:19].replace("T", " ")
-        status = str(row.get("status", "")).strip().title()
-
-        clinic_name = "Smart e-Health Clinic-in-Box" if mode == "clinic-in-box" else "PHC Smart Clinic"
-        border_color = "#fde68a" if mode == "clinic-in-box" else "#bfdbfe"
-
-        with st.container(border=True):
-            head_cols = st.columns([3, 1.2, 1.2])
-            with head_cols[0]:
-                st.markdown(
-                    f"<div style='font-weight:800; color:#0f172a; margin-bottom:2px;'>{clinic_name}</div>"
-                    f"<div style='font-size:0.82rem; color:#475569;'>Reference: <b>{reference}</b>  ·  Created: {created}</div>"
-                    f"<div style='font-size:0.82rem; color:#475569;'>Patient: <b>{patient_id}</b>  ·  Preferred: {date_str}</div>",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    f"<div style='font-size:0.85rem; color:#1f2937; margin-top:6px; background:#f8fafc;\n"
-                    f"border-left:4px solid {border_color}; padding:8px 10px; border-radius:6px; white-space:pre-wrap;'>{reason}</div>",
-                    unsafe_allow_html=True,
-                )
-            with head_cols[1]:
-                if phone_digits:
-                    wa_msg = (
-                        f"Assalamualaikum! This is IHS regarding your {clinic_name} request "
-                        f"{reference} (Patient: {patient_id}). "
-                        f"Can you share a bit more detail so we can confirm?"
-                    )
-                    st.link_button(
-                        f"📲 WhatsApp {phone}",
-                        f"https://wa.me/{phone_digits}?text={wa_msg}",
-                        use_container_width=True,
-                    )
-                else:
-                    st.caption("No phone number on file")
-            with head_cols[2]:
-                if st.button("✅ Mark fulfilled", key=f"clinicreq_done_{reference}",
-                             use_container_width=True):
-                    try:
-                        cb_db = _load_chatbot_db()
-                        updated = cb_db.update_appointment(
-                            reference, {"status": "fulfilled"}
-                        )
-                        if updated:
-                            st.session_state["admin_action_notice"] = (
-                                f"Marked only request **{reference}** as fulfilled."
-                            )
-                        else:
-                            st.session_state["admin_action_notice"] = (
-                                f"Request {reference} could not be updated. "
-                                "It may have been removed already."
-                            )
-                        st.rerun()
-                    except Exception as error:
-                        st.error(f"Could not update: {error}")
-                st.caption(f"Status: {status}")
+    with st.container(key="req_table_ccr"):
+        _request_table_header("ccr", _CLINIC_REQUEST_COLUMNS)
+        for row in requests:
+            _render_clinic_request_row(row)
 
 
 def _render_commissions_tab() -> None:
@@ -6070,6 +6226,22 @@ def _render_patient_records_tab() -> None:
     except Exception:
         pass
 
+    approved_requests: list[dict[str, object]] = []
+    try:
+        approved_requests = [
+            record
+            for record in list_registration_requests()
+            if clean_text(record.get("status")).casefold() == "approved"
+            and clean_text(record.get("username"))
+        ]
+    except Exception:
+        approved_requests = []
+    login_by_patient = {
+        clean_text(record.get("patient_id")).casefold(): record
+        for record in approved_requests
+        if clean_text(record.get("patient_id"))
+    }
+
     rows: list[dict[str, str]] = []
     for user in users:
         user_id = clean_text(user.get("user_id"))
@@ -6101,6 +6273,12 @@ def _render_patient_records_tab() -> None:
                 "Blood group": clean_text(user.get("blood_group")),
                 "Address": clean_text(user.get("address")),
                 "Emergency contact": emergency,
+                "Login user": clean_text(
+                    login_by_patient.get(user_id.casefold(), {}).get("username")
+                ),
+                "Temp password": clean_text(
+                    login_by_patient.get(user_id.casefold(), {}).get("temp_password")
+                ),
                 "Registration": clean_text(status_by_id.get(user_id.casefold())).title()
                 or "N/A",
             }
@@ -6115,6 +6293,57 @@ def _render_patient_records_tab() -> None:
         use_container_width=True,
         hide_index=True,
     )
+
+    if approved_requests:
+        st.caption(
+            "Login user and Temp password come from the approved registration "
+            "requests, so you can resend them any time."
+        )
+        with st.expander(f"📲 Resend login details ({len(approved_requests)})"):
+            options: dict[str, dict[str, object]] = {}
+            for record in approved_requests:
+                label = (
+                    f"{clean_text(record.get('full_name')) or 'Patient'} · "
+                    f"{clean_text(record.get('patient_id')) or 'N/A'} · "
+                    f"{clean_text(record.get('request_id'))}"
+                )
+                options[label] = record
+            chosen = st.selectbox(
+                "Choose a patient",
+                list(options),
+                key="records_resend_patient",
+                label_visibility="collapsed",
+            )
+            record = options[chosen]
+            phone_digits = "".join(
+                ch for ch in clean_text(record.get("phone")) if ch.isdigit()
+            )
+            if phone_digits.startswith("0"):
+                phone_digits = "92" + phone_digits[1:]
+            elif phone_digits and not phone_digits.startswith("92"):
+                phone_digits = "92" + phone_digits
+            credentials_message = (
+                f"Assalamualaikum {clean_text(record.get('full_name'))}, your IHS "
+                "patient account is ready.\n"
+                f"Patient ID: {clean_text(record.get('patient_id'))}\n"
+                f"Username: {clean_text(record.get('username'))}\n"
+                f"Temporary password: {clean_text(record.get('temp_password'))}\n"
+                "Please log in and change your password. JazakAllah."
+            )
+            if phone_digits:
+                import urllib.parse
+
+                st.link_button(
+                    "📲 Open WhatsApp with login details",
+                    "https://wa.me/"
+                    + phone_digits
+                    + "?text="
+                    + urllib.parse.quote(credentials_message),
+                    use_container_width=True,
+                    key="records_resend_whatsapp",
+                )
+            else:
+                st.caption("No usable phone number is stored for this patient.")
 
 
 def _approve_one_registration_request(
@@ -6136,13 +6365,22 @@ def _approve_one_registration_request(
     if not request_id or not row_number:
         raise ValueError("This request could not be identified. Please refresh and try again.")
 
-    if not receipt_value and not whatsapp_verified:
+    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
+    pmdc_no = normalize_pmdc(clean_text(row.get("pmdc_no")))
+    if is_doctor:
+        if not pmdc_no:
+            raise ValueError(
+                "This doctor request has no PMDC No. Use Edit to add it first."
+            )
+        if find_user_by_pmdc(pmdc_no):
+            raise ValueError(f"A doctor account already exists for PMDC {pmdc_no}.")
+    elif not receipt_value and not whatsapp_verified:
         raise ValueError(
             "Verify the bank transfer first; upload a receipt or confirm the "
             "WhatsApp payment above."
         )
 
-    if not receipt_value:
+    if not is_doctor and not receipt_value:
         note = (
             "Payment verified on WhatsApp by admin. "
             f"Reference: {whatsapp_ref or 'confirmed by admin'}"
@@ -6156,20 +6394,25 @@ def _approve_one_registration_request(
             raise RuntimeError("The verification note could not be saved.")
 
     requested_username = clean_text(row.get("preferred_username"))
-    username = requested_username or f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
+    if requested_username:
+        username = requested_username
+    elif is_doctor:
+        username = f"doctor{re.sub(r'[^0-9]', '', request_id)[-6:]}"
+    else:
+        username = f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
     temp_password = secrets.token_urlsafe(6)
 
     user = create_user(
-        clean_text(row.get("full_name")) or "Patient",
+        clean_text(row.get("full_name")) or ("Doctor" if is_doctor else "Patient"),
         clean_text(row.get("email")),
         username,
         temp_password,
-        "Patient",
+        "Doctor" if is_doctor else "Patient",
         clean_text(row.get("gender")) or "Prefer not to say",
     )
     user_id = clean_text(user.get("user_id"))
     if not user_id:
-        raise RuntimeError("The patient account could not be created.")
+        raise RuntimeError("The account could not be created.")
 
     update_user_profile(
         user_id,
@@ -6187,19 +6430,25 @@ def _approve_one_registration_request(
             "emergency_contact_phone": clean_text(row.get("emergency_contact_phone")),
         },
     )
-    upsert_service_subscription(
-        patient_id=user_id,
-        patient_name=clean_text(row.get("full_name")),
-        service="registration",
-        status="active",
-        amount="280",
-        payment_reference=request_id,
-        verified_by=clean_text(
-            st.session_state.get("current_user", {}).get("full_name")
+    if is_doctor:
+        update_user_fields(
+            user_id,
+            {"pmdc_no": pmdc_no, "clinic_id": DEFAULT_CLINIC_ID},
         )
-        or "admin",
-        receipt_file=receipt_value,
-    )
+    else:
+        upsert_service_subscription(
+            patient_id=user_id,
+            patient_name=clean_text(row.get("full_name")),
+            service="registration",
+            status="active",
+            amount="280",
+            payment_reference=request_id,
+            verified_by=clean_text(
+                st.session_state.get("current_user", {}).get("full_name")
+            )
+            or "admin",
+            receipt_file=receipt_value,
+        )
     if not update_registration_request(
         request_id,
         row_number=row_number,
@@ -6214,7 +6463,26 @@ def _approve_one_registration_request(
         )
 
     full_name = clean_text(row.get("full_name"))
-    patient_number = "".join(ch for ch in clean_text(row.get("phone")) if ch.isdigit())
+    phone_number = "".join(ch for ch in clean_text(row.get("phone")) if ch.isdigit())
+
+    if is_doctor:
+        credentials_message = (
+            f"Assalamualaikum {full_name}, your IHS doctor account is ready.\n"
+            f"Doctor ID: {user_id}\n"
+            f"PMDC No.: {pmdc_no}\n"
+            f"Username: {username}\n"
+            f"Temporary password: {temp_password}\n"
+            "Please log in and change your password. JazakAllah."
+        )
+        return {
+            "message": (
+                f"Approved **{request_id}** — doctor account created. "
+                f"Doctor ID: **{user_id}** · Username: **{username}** · "
+                f"Temporary password: **{temp_password}**"
+            ),
+            "wa_url": f"https://wa.me/{phone_number}?text={urllib.parse.quote(credentials_message)}",
+        }
+
     credentials_message = (
         f"Assalamualaikum {full_name}, your IHS patient account is ready.\n"
         f"Patient ID: {user_id}\n"
@@ -6224,11 +6492,11 @@ def _approve_one_registration_request(
     )
     return {
         "message": (
-            f"Approved **{request_id}** only. Account created. Patient ID: "
-            f"**{user_id}** · Username: **{username}** · "
+            f"Approved **{request_id}** — the patient is now in Patient Records. "
+            f"Patient ID: **{user_id}** · Username: **{username}** · "
             f"Temporary password: **{temp_password}**"
         ),
-        "wa_url": f"https://wa.me/{patient_number}?text={urllib.parse.quote(credentials_message)}",
+        "wa_url": f"https://wa.me/{phone_number}?text={urllib.parse.quote(credentials_message)}",
     }
 
 
@@ -6268,123 +6536,334 @@ def _registration_receipt_dialog(
     )
 
 
-_REGISTRATION_REQUESTS_CSS = """
+_REQUEST_TABLES_CSS = """
 <style>
-    /* White cards + blue actions for the Registration Requests tab. Scoped to
-       the per-request containers so other admin tabs are untouched. */
-    div[class*="st-key-reg_req_card_"] {
-        background: #ffffff !important;
-        border: 1px solid #e2e8f0 !important;
-        border-radius: 14px !important;
-        padding: 10px 14px !important;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06) !important;
-        margin-bottom: 8px !important;
+    /* Table-style grid: one header row, one row per request, visible cells. */
+    div[class*="st-key-req_table_"] {
+        gap: 0 !important;
     }
-    /* Keep the compact cards compact: tighter gaps and paragraphs. */
-    div[class*="st-key-reg_req_card_"] [data-testid="stVerticalBlock"] {
-        gap: 0.3rem !important;
+    /* ---------- Header row ---------- */
+    div[class*="st-key-req_head_"] {
+        background: #eef2f7 !important;
+        border: 1px solid #dbe3ee !important;
+        border-radius: 10px 10px 0 0 !important;
+        padding: 0 !important;
+        min-height: 2.3rem !important;
     }
-    div[class*="st-key-reg_req_card_"] .stMarkdown,
-    div[class*="st-key-reg_req_card_"] .stMarkdown p {
-        margin-bottom: 0.1rem !important;
-        line-height: 1.35 !important;
+    /* Centre the labels and let long ones (BLOOD, ADDRESS / EMERGENCY)
+       wrap onto a second line without spilling over the first row. */
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"],
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        min-height: 2.3rem !important;
     }
-    div[class*="st-key-reg_req_card_"] .stMarkdown p:last-child {
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+        display: flex !important;
+        align-items: center !important;
+    }
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]
+        > div[data-testid="stVerticalBlock"] {
+        justify-content: center !important;
+    }
+    div[class*="st-key-req_head_"] [data-testid="stMarkdownContainer"] {
         margin-bottom: 0 !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"] {
+    /* The same negative margin collapses text-only rows to a bare line. */
+    div[class*="st-key-req_row_"] [data-testid="stMarkdownContainer"] {
+        margin-bottom: 0 !important;
+    }
+    div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+        min-height: 2.1rem;
+    }
+    div[class*="st-key-req_head_"] .req-th {
+        font-size: 0.66rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #475569;
+        line-height: 1.2;
+    }
+    /* ---------- Request rows ---------- */
+    div[class*="st-key-req_row_"] {
+        background: #ffffff !important;
+        border: 1px solid #dbe3ee !important;
+        border-top: 0 !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+    }
+    /* Vertical lines between the columns (direct children only, so the small
+       action buttons inside a cell never get extra borders). */
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"],
+    div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+        padding: 6px 10px !important;
+        border-right: 1px solid #e2e8f0 !important;
+        min-width: 0 !important;
+    }
+    div[class*="st-key-req_head_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child,
+    div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
+        border-right: 0 !important;
+    }
+    /* Tight stack inside every cell. */
+    div[class*="st-key-req_head_"] div[data-testid="stColumn"]
+        > div[data-testid="stVerticalBlock"],
+    div[class*="st-key-req_row_"] div[data-testid="stColumn"]
+        > div[data-testid="stVerticalBlock"] {
+        gap: 0.25rem !important;
+    }
+    div[class*="st-key-req_row_"] div[data-testid="stColumn"]
+        > div[data-testid="stVerticalBlock"] > div[data-testid="stLayoutWrapper"] {
+        margin: 0 !important;
+    }
+    /* ---------- Cell text ---------- */
+    div[class*="st-key-req_row_"] .req-cell {
+        font-size: 0.79rem;
+        color: #475569;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+    div[class*="st-key-req_row_"] .req-cell p,
+    div[class*="st-key-req_head_"] .req-th p {
+        margin: 0 !important;
+    }
+    div[class*="st-key-req_row_"] .req-name {
+        font-size: 0.85rem;
+        font-weight: 800;
+        color: #0f172a;
+    }
+    div[class*="st-key-req_row_"] .req-sub {
+        display: block;
+        margin-top: 1px;
+        font-size: 0.7rem;
+        color: #64748b;
+    }
+    div[class*="st-key-req_row_"] .req-pill {
+        display: inline-block;
+        font-size: 0.58rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        color: #b45309;
+        background: #fef3c7;
+        border: 1px solid #fde68a;
+        padding: 0 6px;
+        border-radius: 999px;
+        vertical-align: 1px;
+    }
+    div[class*="st-key-req_row_"] .req-pill-doc {
+        color: #4338ca;
+        background: #eef2ff;
+        border-color: #c7d2fe;
+    }
+    div[class*="st-key-req_row_"] .req-pill-ok {
+        color: #047857;
+        background: #d1fae5;
+        border-color: #a7f3d0;
+    }
+    div[class*="st-key-req_row_"] .req-pill-bad {
+        color: #b91c1c;
+        background: #fee2e2;
+        border-color: #fecaca;
+    }
+    div[class*="st-key-req_row_"] .req-lab {
+        display: none;
+    }
+    div[class*="st-key-req_row_"] .req-noreceipt {
+        font-size: 0.68rem;
+        color: #94a3b8;
+        text-align: center;
+        padding: 6px 0;
+    }
+    /* ---------- Buttons ---------- */
+    div[class*="st-key-req_row_"] [data-testid="stButton"] {
+        margin: 0 !important;
+    }
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-primary"] {
         background: #2563eb !important;
         border-color: #2563eb !important;
         color: #ffffff !important;
-        min-height: 2rem !important;
-        padding: 0.2rem 0.6rem !important;
-        font-size: 0.8rem !important;
+        min-height: 1.85rem !important;
+        padding: 0.1rem 0.5rem !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-primary"]:hover {
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-primary"] p {
+        color: #ffffff !important;
+        font-size: 0.76rem !important;
+        font-weight: 700 !important;
+    }
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-primary"]:hover {
         background: #1d4ed8 !important;
         border-color: #1d4ed8 !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-secondary"] {
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-secondary"] {
         background: #eff6ff !important;
         border-color: #bfdbfe !important;
-        color: #1d4ed8 !important;
-        min-height: 2rem !important;
-        padding: 0.2rem 0.6rem !important;
-        font-size: 0.8rem !important;
+        min-height: 1.85rem !important;
+        padding: 0.1rem 0.4rem !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton-secondary"]:hover {
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-secondary"] p {
+        color: #1d4ed8 !important;
+        font-size: 0.74rem !important;
+        font-weight: 700 !important;
+    }
+    div[class*="st-key-req_row_"] [data-testid^="stBaseButton-secondary"]:hover {
         background: #dbeafe !important;
         border-color: #93c5fd !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid="stLinkButton"] a {
-        background: #eff6ff !important;
-        border-color: #bfdbfe !important;
-        color: #1d4ed8 !important;
-        min-height: 2rem !important;
-        padding: 0.2rem 0.6rem !important;
-        font-size: 0.8rem !important;
+    /* Delete stays visibly destructive. */
+    div[class*="st-key-req_del_"] [data-testid^="stBaseButton-secondary"] {
+        background: #fff1f2 !important;
+        border-color: #fecdd3 !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid="stPopoverButton"] button,
-    div[class*="st-key-reg_req_card_"] button[data-testid="stPopoverButton"] {
-        background: #eff6ff !important;
-        border-color: #bfdbfe !important;
-        color: #1d4ed8 !important;
-        min-height: 2rem !important;
-        padding: 0.2rem 0.6rem !important;
-        font-size: 0.8rem !important;
+    div[class*="st-key-req_del_"] [data-testid^="stBaseButton-secondary"] p {
+        color: #b91c1c !important;
     }
-    div[class*="st-key-reg_req_card_"] button[data-testid="stPopoverButton"]:hover {
-        background: #dbeafe !important;
-        border-color: #93c5fd !important;
+    div[class*="st-key-req_del_"] [data-testid^="stBaseButton-secondary"]:hover {
+        background: #ffe4e6 !important;
+        border-color: #fda4af !important;
     }
-    div[class*="st-key-reg_req_card_"] [data-testid^="stBaseButton"]:disabled {
-        background: #f1f5f9 !important;
-        border-color: #e2e8f0 !important;
-        color: #94a3b8 !important;
+    /* ---------- Edit expander stays inside the row ---------- */
+    div[class*="st-key-req_row_"] [data-testid="stExpander"] {
+        margin: 0 8px 6px !important;
     }
-    div[class*="st-key-reg_req_card_"] details summary {
-        padding-top: 0.35rem !important;
-        padding-bottom: 0.35rem !important;
-    }
-    div[class*="st-key-reg_req_card_"] [data-testid="stExpander"] details {
+    div[class*="st-key-req_row_"] [data-testid="stExpander"] details {
         background: #f8fafc !important;
         border: 1px solid #e2e8f0 !important;
-        border-radius: 10px !important;
+        border-radius: 8px !important;
     }
-    /* Phone screens: let the action buttons wrap into two rows instead of
-       squeezing four tiny buttons side by side. */
-    @media (max-width: 640px) {
-        div[class*="st-key-reg_req_actions_"] [data-testid="stHorizontalBlock"] {
-            flex-wrap: wrap !important;
-            gap: 0.4rem !important;
+    div[class*="st-key-req_row_"] [data-testid="stExpander"] summary {
+        padding: 4px 10px !important;
+        font-size: 0.78rem !important;
+    }
+    /* Keep action buttons at their natural height; a nested container would
+       otherwise stretch to fill the whole cell. */
+    div[class*="st-key-req_row_"] [data-testid="stButton"] {
+        flex: 0 0 auto !important;
+    }
+    div[class*="st-key-req_del_"] {
+        flex: 0 0 auto !important;
+        height: auto !important;
+    }
+    div[class*="st-key-req_del_"] button {
+        height: 1.85rem !important;
+        min-height: 1.85rem !important;
+    }
+    /* ---------- Phones: stack the cells as labelled blocks ---------- */
+    @media (max-width: 820px) {
+        div[class*="st-key-req_table_"] {
+            gap: 0.55rem !important;
         }
-        div[class*="st-key-reg_req_actions_"] [data-testid="stHorizontalBlock"]
-            > [data-testid="stColumn"] {
-            flex: 1 1 calc(50% - 0.4rem) !important;
-            min-width: 0 !important;
-            width: auto !important;
+        div[class*="st-key-req_head_"] {
+            display: none !important;
+        }
+        div[class*="st-key-req_row_"] {
+            border-top: 1px solid #dbe3ee !important;
+            border-radius: 12px !important;
+        }
+        div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+            > div[data-testid="stHorizontalBlock"] {
+            flex-wrap: wrap !important;
+        }
+        div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+            > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 1 1 100% !important;
+            width: 100% !important;
+            border-right: 0 !important;
+            border-bottom: 1px dashed #eef2f7 !important;
+            padding: 5px 12px !important;
+        }
+        div[class*="st-key-req_row_"] > div[data-testid="stLayoutWrapper"]
+            > div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"]:last-child {
+            border-bottom: 0 !important;
+        }
+        div[class*="st-key-req_row_"] .req-lab {
+            display: inline !important;
+            margin-right: 6px;
+            font-size: 0.58rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #94a3b8;
         }
     }
 </style>
 """
 
 
-def _render_registration_delete_control(
-    card_key: str, request_id: str, row_number: int, is_approved: bool
+# Column headers + relative widths for the registration table.
+_REGISTRATION_COLUMNS: list[tuple[str, float]] = [
+    ("Requester", 2.0),
+    ("Contact", 1.75),
+    ("CNIC", 1.15),
+    ("Birth", 1.3),
+    ("Blood", 0.65),
+    ("Address / Emergency", 1.55),
+    ("Username", 1.1),
+    ("Action", 2.2),
+]
+_REGISTRATION_COLUMN_WEIGHTS = [weight for _, weight in _REGISTRATION_COLUMNS]
+
+
+def _table_cell(label: str, value_html: str, sub_html: str = "") -> str:
+    """One table cell; the label only appears on phone screens."""
+    sub = f'<span class="req-sub">{sub_html}</span>' if sub_html else ""
+    return (
+        f'<div class="req-cell"><span class="req-lab">{html.escape(label)}</span>'
+        f"{value_html}{sub}</div>"
+    )
+
+
+def _status_pill(status: str) -> str:
+    """Coloured status pill shared by the clinic request tables."""
+    key = clean_text(status).casefold()
+    css = "req-pill"
+    if key == "approved":
+        css += " req-pill-ok"
+    elif key == "rejected":
+        css += " req-pill-bad"
+    return f'<span class="{css}">{html.escape(clean_text(status).title() or "Pending")}</span>'
+
+
+def _request_table_header(table: str, columns: list[tuple[str, float]]) -> None:
+    """Header row for a request table; `table` keeps each header's keys unique."""
+    with st.container(key=f"req_head_{table}"):
+        header = st.columns([weight for _, weight in columns], vertical_alignment="bottom")
+        for column, (label, _) in zip(header, columns):
+            with column:
+                st.markdown(
+                    f'<div class="req-th">{html.escape(label)}</div>',
+                    unsafe_allow_html=True,
+                )
+
+
+@st.dialog("Delete request", width="small")
+def _registration_delete_dialog(
+    request_id: str, row_number: int, name: str
 ) -> None:
-    """Collapsed delete action so the request card stays compact."""
-    with st.popover("🗑️ Delete"):
-        st.caption(
-            "Permanently delete this request?"
-            + (" The patient login is not deleted." if is_approved else "")
-        )
-        confirmed = st.checkbox("I understand", key=f"confirm_delete_{card_key}")
+    """Confirm once, then permanently delete the request."""
+    st.markdown(f"Delete **{name}**'s request `{request_id}`?")
+    st.caption(
+        "This removes the request from the list and cannot be undone. "
+        "A login created from an earlier approval is not deleted."
+    )
+    cancel_col, delete_col = st.columns(2)
+    with cancel_col:
         if st.button(
-            "Delete permanently",
-            key=f"delete_request_{card_key}",
+            "Cancel",
+            key=f"cancel_delete_{request_id}",
+            use_container_width=True,
+        ):
+            st.rerun()
+    with delete_col:
+        if st.button(
+            "Yes, delete",
+            key=f"confirm_delete_{request_id}",
             type="primary",
             use_container_width=True,
-            disabled=not confirmed,
         ):
             if delete_registration_request(request_id, row_number=row_number):
                 st.session_state["admin_action_notice"] = (
@@ -6395,85 +6874,383 @@ def _render_registration_delete_control(
                 st.error("Could not delete this request. Refresh and try again.")
 
 
-def _render_registration_action_row(
+@st.dialog("Approve request", width="small")
+def _registration_approve_dialog(
+    row: dict[str, object], receipt_value: str, request_id: str, name: str
+) -> None:
+    """Confirm approval (with optional WhatsApp payment check) in a popup."""
+    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
+    if is_doctor:
+        st.markdown(f"Create the doctor account for **{name}**?")
+        st.caption(
+            f"Request `{request_id}` · PMDC "
+            f"{clean_text(row.get('pmdc_no')) or 'not provided'}. A Doctor ID, "
+            "username and temporary password are generated automatically."
+        )
+    else:
+        st.markdown(f"Create the patient account for **{name}**?")
+        st.caption(
+            f"Request `{request_id}`. A Patient ID, username and temporary password "
+            "are generated automatically and the request moves to Patient Records."
+        )
+    whatsapp_verified = False
+    whatsapp_ref = ""
+    if not receipt_value and not is_doctor:
+        whatsapp_verified = st.checkbox(
+            "Payment verified on WhatsApp",
+            key=f"dlg_wa_verified_{request_id}",
+        )
+        whatsapp_ref = st.text_input(
+            "Transaction reference (optional)",
+            key=f"dlg_wa_ref_{request_id}",
+        )
+    cancel_col, approve_col = st.columns(2)
+    with cancel_col:
+        if st.button(
+            "Cancel",
+            key=f"dlg_cancel_approve_{request_id}",
+            use_container_width=True,
+        ):
+            st.rerun()
+    with approve_col:
+        if st.button(
+            "✅ Approve",
+            key=f"dlg_confirm_approve_{request_id}",
+            type="primary",
+            use_container_width=True,
+        ):
+            try:
+                approval = _approve_one_registration_request(
+                    row,
+                    receipt_value,
+                    whatsapp_verified,
+                    whatsapp_ref,
+                )
+            except ValueError as error:
+                st.warning(str(error))
+            except Exception as error:
+                st.error(f"Request {request_id} could not be approved.")
+                with st.expander("Technical error"):
+                    st.code(str(error))
+            else:
+                st.session_state["admin_action_notice"] = approval
+                st.rerun()
+
+
+@st.dialog("Edit request", width="large")
+def _registration_edit_dialog(
     card_key: str,
-    name: str,
+    row: dict[str, object],
     request_id: str,
     row_number: int,
-    is_approved: bool,
-    receipt_path,
-    receipt_ready: bool,
-    phone_digits: str,
-    credentials: str,
-    approve_callback=None,
+    name: str,
 ) -> None:
-    """One compact row of actions; empty slots are never rendered."""
-    actions = []
-    if receipt_ready:
-        actions.extend(["view", "download"])
-    if not is_approved:
-        actions.append("approve")
-    elif phone_digits and credentials:
-        actions.append("whatsapp")
-    actions.append("delete")
+    """Edit the submitted details before the request is approved."""
+    st.caption(f"{name} · `{request_id}`")
+    notes_value = clean_text(row.get("notes"))
+    if notes_value:
+        st.caption(f"Patient note: {notes_value}")
 
-    with st.container(key=f"reg_req_actions_{card_key}"):
-        columns = st.columns(len(actions))
-        for action, column in zip(actions, columns):
-            with column:
-                if action == "view":
-                    if st.button(
-                        "🖼️ View",
-                        key=f"view_receipt_{card_key}",
-                        type="primary",
-                        use_container_width=True,
-                    ):
-                        _registration_receipt_dialog(
-                            str(receipt_path),
-                            f"{name} · {request_id}",
-                            card_key,
-                        )
-                elif action == "download":
-                    st.download_button(
-                        "⬇️ Receipt",
-                        data=receipt_path.read_bytes(),
-                        file_name=receipt_path.name,
-                        key=f"admin_request_receipt_{card_key}",
-                        use_container_width=True,
-                    )
-                elif action == "approve":
-                    if st.button(
-                        "✅ Approve",
-                        key=f"approve_request_{card_key}",
-                        type="primary",
-                        use_container_width=True,
-                    ):
-                        if approve_callback is not None:
-                            approve_callback()
-                elif action == "whatsapp":
-                    import urllib.parse
+    gender_options = [
+        "Male",
+        "Female",
+        "Other",
+        "Prefer not to say",
+    ]
+    current_gender = clean_text(row.get("gender"))
+    if current_gender and current_gender not in gender_options:
+        gender_options.append(current_gender)
+    blood_options = [
+        "Unknown",
+        "A+",
+        "A-",
+        "B+",
+        "B-",
+        "AB+",
+        "AB-",
+        "O+",
+        "O-",
+    ]
+    current_blood = clean_text(row.get("blood_group"))
+    if current_blood and current_blood not in blood_options:
+        blood_options.append(current_blood)
 
-                    st.link_button(
-                        "📲 WhatsApp",
-                        f"https://wa.me/{phone_digits}?text={urllib.parse.quote(credentials)}",
-                        key=f"wa_link_{card_key}",
-                        use_container_width=True,
-                    )
-                elif action == "delete":
-                    _render_registration_delete_control(
-                        card_key, request_id, row_number, is_approved
-                    )
+    with st.form(f"edit_reg_request_{card_key}"):
+        edit_left, edit_right = st.columns(2)
+        with edit_left:
+            edit_name = st.text_input(
+                "Full name",
+                value=clean_text(row.get("full_name")),
+                key=f"edit_name_{card_key}",
+            )
+            edit_cnic = st.text_input(
+                "CNIC",
+                value=clean_text(row.get("cnic")),
+                key=f"edit_cnic_{card_key}",
+            )
+            edit_phone = st.text_input(
+                "Phone / WhatsApp",
+                value=clean_text(row.get("phone")),
+                key=f"edit_phone_{card_key}",
+            )
+            edit_email = st.text_input(
+                "Email",
+                value=clean_text(row.get("email")),
+                key=f"edit_email_{card_key}",
+            )
+            edit_username = st.text_input(
+                "Preferred username",
+                value=clean_text(row.get("preferred_username")),
+                key=f"edit_username_{card_key}",
+            )
+        with edit_right:
+            edit_dob = st.text_input(
+                "Date of birth (YYYY-MM-DD)",
+                value=clean_text(row.get("date_of_birth")),
+                key=f"edit_dob_{card_key}",
+            )
+            edit_age = st.text_input(
+                "Age",
+                value=clean_text(row.get("age")),
+                key=f"edit_age_{card_key}",
+            )
+            edit_gender = st.selectbox(
+                "Gender",
+                gender_options,
+                index=gender_options.index(current_gender)
+                if current_gender in gender_options
+                else 0,
+                key=f"edit_gender_{card_key}",
+            )
+            edit_blood = st.selectbox(
+                "Blood group",
+                blood_options,
+                index=blood_options.index(current_blood)
+                if current_blood in blood_options
+                else 0,
+                key=f"edit_blood_{card_key}",
+            )
+            edit_address = st.text_input(
+                "Address / city",
+                value=clean_text(row.get("address")),
+                key=f"edit_address_{card_key}",
+            )
+            edit_pmdc = ""
+            if clean_text(row.get("user_type")).casefold() == "doctor":
+                edit_pmdc = st.text_input(
+                    "PMDC No.",
+                    value=clean_text(row.get("pmdc_no")),
+                    key=f"edit_pmdc_{card_key}",
+                )
+
+        edit_em_left, edit_em_right = st.columns(2)
+        with edit_em_left:
+            edit_emergency_name = st.text_input(
+                "Emergency contact name",
+                value=clean_text(row.get("emergency_contact_name")),
+                key=f"edit_emergency_name_{card_key}",
+            )
+        with edit_em_right:
+            edit_emergency_phone = st.text_input(
+                "Emergency contact number",
+                value=clean_text(row.get("emergency_contact_phone")),
+                key=f"edit_emergency_phone_{card_key}",
+            )
+
+        edit_saved = st.form_submit_button(
+            "💾 Save changes",
+            use_container_width=True,
+            type="primary",
+        )
+
+    if edit_saved:
+        if not edit_name.strip() or not edit_phone.strip():
+            st.warning("Full name and phone are required.")
+        elif edit_email.strip() and not valid_email(edit_email):
+            st.warning("Enter a valid email address.")
+        else:
+            normalized_edit_username = normalize_username(edit_username)
+            if edit_username.strip() and not re.fullmatch(
+                r"[a-z0-9_.-]{3,30}", normalized_edit_username
+            ):
+                st.warning(
+                    "Username must be 3-30 characters "
+                    "(letters, numbers, _, . or -)."
+                )
+            elif update_registration_request(
+                request_id,
+                row_number=row_number,
+                full_name=edit_name.strip(),
+                cnic=edit_cnic.strip(),
+                phone=edit_phone.strip(),
+                email=edit_email.strip(),
+                date_of_birth=edit_dob.strip(),
+                age=edit_age.strip(),
+                gender=edit_gender,
+                blood_group=edit_blood,
+                address=edit_address.strip(),
+                emergency_contact_name=edit_emergency_name.strip(),
+                emergency_contact_phone=edit_emergency_phone.strip(),
+                preferred_username=normalized_edit_username,
+                pmdc_no=normalize_pmdc(edit_pmdc),
+            ):
+                st.session_state["admin_action_notice"] = (
+                    f"Updated request {request_id}."
+                )
+                st.rerun()
+            else:
+                st.error(
+                    "Could not save the changes. Check Google Sheets "
+                    "access and try again."
+                )
+
+
+def _render_registration_table_row(row: dict[str, object]) -> None:
+    """One request as a row of the table, ending with its action buttons."""
+    request_id = clean_text(row["request_id"])
+    row_number = int(row.get("row") or 0)
+    card_key = (
+        "reg_"
+        + str(row_number)
+        + "_"
+        + re.sub(r"[^a-z0-9]+", "_", request_id.casefold()).strip("_")
+    )
+    name = clean_text(row.get("full_name")) or "Unnamed requester"
+    created = clean_text(row.get("created_at")) or "N/A"
+    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
+    pmdc = clean_text(row.get("pmdc_no"))
+    receipt_value = clean_text(row.get("receipt_file"))
+    receipt_path = BASE_DIR / receipt_value if receipt_value else None
+    receipt_ready = bool(receipt_path and receipt_path.is_file())
+
+    age = clean_text(row.get("age"))
+    birth_extra = " · ".join(
+        bit
+        for bit in (
+            f"{age} yrs" if age else "",
+            clean_text(row.get("gender")),
+        )
+        if bit
+    )
+    emergency = " / ".join(
+        bit
+        for bit in (
+            clean_text(row.get("emergency_contact_name")),
+            clean_text(row.get("emergency_contact_phone")),
+        )
+        if bit
+    )
+
+    def value(key: str) -> str:
+        return html.escape(clean_text(row.get(key)) or "—")
+
+    with st.container(key=f"req_row_{card_key}"):
+        cells = st.columns(_REGISTRATION_COLUMN_WEIGHTS, vertical_alignment="center")
+
+        with cells[0]:
+            requester_pill = (
+                '<span class="req-pill req-pill-doc">DOCTOR</span>'
+                if is_doctor
+                else '<span class="req-pill">PENDING</span>'
+            )
+            requester_sub = f"{html.escape(request_id)} · {html.escape(created)}"
+            if is_doctor and pmdc:
+                requester_sub += f" · PMDC {html.escape(pmdc)}"
+            st.markdown(
+                _table_cell(
+                    "Requester",
+                    f'<span class="req-name">{html.escape(name)}</span> '
+                    f"{requester_pill}",
+                    requester_sub,
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[1]:
+            st.markdown(
+                _table_cell("Contact", f"<b>{value('phone')}</b>", value("email")),
+                unsafe_allow_html=True,
+            )
+        with cells[2]:
+            st.markdown(_table_cell("CNIC", value("cnic")), unsafe_allow_html=True)
+        with cells[3]:
+            st.markdown(
+                _table_cell("Birth", value("date_of_birth"), html.escape(birth_extra or "—")),
+                unsafe_allow_html=True,
+            )
+        with cells[4]:
+            st.markdown(
+                _table_cell("Blood", value("blood_group")), unsafe_allow_html=True
+            )
+        with cells[5]:
+            st.markdown(
+                _table_cell(
+                    "Address",
+                    value("address"),
+                    f"🆘 {html.escape(emergency) if emergency else '—'}",
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[6]:
+            st.markdown(
+                _table_cell("Username", value("preferred_username")),
+                unsafe_allow_html=True,
+            )
+        with cells[7]:
+            if st.button(
+                "✅ Approve",
+                key=f"approve_request_{card_key}",
+                type="primary",
+                use_container_width=True,
+            ):
+                _registration_approve_dialog(row, receipt_value, request_id, name)
+            utility_actions = ["Receipt", "Edit"] if receipt_ready else ["Edit"]
+            utility_actions.append("Delete")
+            utility_columns = st.columns(len(utility_actions))
+            for action, column in zip(utility_actions, utility_columns):
+                with column:
+                    if action == "Receipt":
+                        if st.button(
+                            "Receipt",
+                            key=f"view_receipt_{card_key}",
+                            use_container_width=True,
+                        ):
+                            _registration_receipt_dialog(
+                                str(receipt_path),
+                                f"{name} · {request_id}",
+                                card_key,
+                            )
+                    elif action == "Edit":
+                        if st.button(
+                            "Edit",
+                            key=f"edit_request_{card_key}",
+                            use_container_width=True,
+                        ):
+                            _registration_edit_dialog(
+                                card_key, row, request_id, row_number, name
+                            )
+                    else:
+                        with st.container(key=f"req_del_{card_key}"):
+                            if st.button(
+                                "Delete",
+                                key=f"delete_request_{card_key}",
+                                use_container_width=True,
+                                help="Delete this request",
+                            ):
+                                _registration_delete_dialog(
+                                    request_id, row_number, name
+                                )
+
+
 
 
 def _render_registration_requests_tab() -> None:
     """Review, correct and approve submitted patient registration requests."""
-    st.markdown(_REGISTRATION_REQUESTS_CSS, unsafe_allow_html=True)
-    st.subheader("Registration Requests (create accounts after payment)")
+    st.markdown(_REQUEST_TABLES_CSS, unsafe_allow_html=True)
+    st.subheader("Registration Requests")
     st.caption(
-        "Patients submit their details and receipt here; no login exists until "
-        "you verify the payment and approve the request. You can correct the "
-        "details, view the full receipt, or delete a request before or after "
-        "approval."
+        "New patient sign-ups wait here until you verify the payment. "
+        "Approving a request creates the patient login and moves it to the "
+        "Patient Records tab."
     )
 
     requests = list_registration_requests()
@@ -6481,333 +7258,42 @@ def _render_registration_requests_tab() -> None:
         st.info("No registration requests have been submitted yet.")
         return
 
-    pending_count = sum(
-        1 for row in requests if clean_text(row.get("status")).casefold() != "approved"
+    pending = [
+        row
+        for row in requests
+        if clean_text(row.get("status")).casefold() not in {"approved", "rejected"}
+    ]
+    approved_count = sum(
+        1
+        for row in requests
+        if clean_text(row.get("status")).casefold() == "approved"
     )
-    st.caption(f"{pending_count} pending · {len(requests)} total requests")
-
-    show_filter = st.radio(
-        "Show requests",
-        ["All", "Pending", "Approved"],
-        horizontal=True,
-        key="reg_req_filter",
+    rejected_count = sum(
+        1
+        for row in requests
+        if clean_text(row.get("status")).casefold() == "rejected"
     )
-    if show_filter == "Pending":
-        requests = [
-            row
-            for row in requests
-            if clean_text(row.get("status")).casefold() != "approved"
-        ]
-    elif show_filter == "Approved":
-        requests = [
-            row
-            for row in requests
-            if clean_text(row.get("status")).casefold() == "approved"
-        ]
+    count_line = f"**{len(pending)}** pending"
+    if approved_count:
+        count_line += f" · {approved_count} approved (in Patient Records)"
+    if rejected_count:
+        count_line += f" · {rejected_count} rejected"
+    st.caption(count_line)
 
-    # Pending requests first; newest first inside each group.
-    requests = sorted(
-        requests,
-        key=lambda row: (
-            clean_text(row.get("status")).casefold() == "approved",
-            clean_text(row.get("created_at")),
-        ),
-    )
-
-    if not requests:
-        st.info(f"No {show_filter.lower()} requests to show.")
+    if not pending:
+        st.success(
+            "No pending requests. Approved accounts are listed in the "
+            "Patient Records tab."
+        )
         return
 
-    for row in requests:
-        request_id = clean_text(row["request_id"])
-        row_number = int(row.get("row") or 0)
-        is_approved = clean_text(row.get("status")).casefold() == "approved"
-        card_key = (
-            "reg_req_card_"
-            + str(row_number)
-            + "_"
-            + re.sub(r"[^a-z0-9]+", "_", request_id.casefold()).strip("_")
-        )
-        name = clean_text(row.get("full_name")) or "Unnamed patient"
-        created = clean_text(row.get("created_at")) or "N/A"
-        receipt_value = clean_text(row.get("receipt_file"))
-        receipt_path = BASE_DIR / receipt_value if receipt_value else None
-        receipt_ready = bool(receipt_path and receipt_path.is_file())
+    # Newest submissions first.
+    pending.sort(key=lambda row: clean_text(row.get("created_at")), reverse=True)
 
-        with st.container(key=card_key):
-            status_label = "✅ Approved" if is_approved else "🕓 Pending"
-            st.markdown(
-                f"**{name}** &nbsp;·&nbsp; {status_label} &nbsp;·&nbsp; "
-                f"`{request_id}` &nbsp;·&nbsp; {created}"
-            )
-
-            st.caption(
-                f"CNIC {clean_text(row.get('cnic')) or 'N/A'} · "
-                f"Phone {clean_text(row.get('phone')) or 'N/A'} · "
-                f"Email {clean_text(row.get('email')) or 'N/A'} · "
-                f"DOB {clean_text(row.get('date_of_birth')) or 'N/A'} "
-                f"(age {clean_text(row.get('age')) or 'N/A'}) · "
-                f"Gender {clean_text(row.get('gender')) or 'N/A'}"
-            )
-            st.caption(
-                f"Blood {clean_text(row.get('blood_group')) or 'N/A'} · "
-                f"Address {clean_text(row.get('address')) or 'N/A'} · "
-                f"Emergency {clean_text(row.get('emergency_contact_name')) or 'N/A'}"
-                f" / {clean_text(row.get('emergency_contact_phone')) or 'N/A'} · "
-                f"Username {clean_text(row.get('preferred_username')) or 'N/A'}"
-            )
-
-            notes_value = clean_text(row.get("notes"))
-            if notes_value:
-                st.caption(f"Note: {notes_value}")
-
-            whatsapp_verified = False
-            whatsapp_ref = ""
-            if not is_approved and not receipt_value:
-                verify_col, ref_col = st.columns([1.4, 2])
-                with verify_col:
-                    whatsapp_verified = st.checkbox(
-                        "Verified on WhatsApp",
-                        key=f"wa_verified_{card_key}",
-                    )
-                with ref_col:
-                    whatsapp_ref = st.text_input(
-                        "Transaction reference (optional)",
-                        key=f"wa_ref_{card_key}",
-                        placeholder="Transaction reference (optional)",
-                        label_visibility="collapsed",
-                    )
-
-            if is_approved:
-                patient_id_value = clean_text(row.get("patient_id")) or "N/A"
-                username_value = clean_text(row.get("username"))
-                password_value = clean_text(row.get("temp_password"))
-                if username_value or password_value:
-                    st.markdown(
-                        f"**Login** · ID `{patient_id_value}` · "
-                        f"user `{username_value or 'not recorded'}` · "
-                        f"temp password `{password_value or 'not recorded'}`"
-                    )
-                    st.caption(
-                        "Stored on the request so it can be resent; ask the "
-                        "patient to change it after the first login."
-                    )
-                else:
-                    st.caption(
-                        "Approved before credentials were stored; reset the "
-                        "password from the patient account if needed."
-                    )
-
-                phone_digits = ""
-                credentials = ""
-                if username_value and password_value:
-                    phone_digits = "".join(
-                        ch for ch in clean_text(row.get("phone")) if ch.isdigit()
-                    )
-                    if phone_digits.startswith("0"):
-                        phone_digits = "92" + phone_digits[1:]
-                    elif phone_digits and not phone_digits.startswith("92"):
-                        phone_digits = "92" + phone_digits
-
-                    credentials = (
-                        f"Assalamualaikum {name}, your IHS patient account is ready.\n"
-                        f"Patient ID: {patient_id_value}\n"
-                        f"Username: {username_value}\n"
-                        f"Temporary password: {password_value}\n"
-                        "Please log in and change your password. JazakAllah."
-                    )
-
-                _render_registration_action_row(
-                    card_key,
-                    name,
-                    request_id,
-                    row_number,
-                    is_approved=True,
-                    receipt_path=receipt_path,
-                    receipt_ready=receipt_ready,
-                    phone_digits=phone_digits,
-                    credentials=credentials,
-                )
-            else:
-                if receipt_value and not receipt_ready:
-                    st.caption("The uploaded receipt file is missing on this machine.")
-
-                def _approve_pending_request() -> None:
-                    try:
-                        approval = _approve_one_registration_request(
-                            row,
-                            receipt_value,
-                            whatsapp_verified,
-                            whatsapp_ref,
-                        )
-                    except ValueError as error:
-                        st.warning(str(error))
-                    except Exception as error:
-                        st.error(f"Request {request_id} could not be approved.")
-                        with st.expander("Technical error"):
-                            st.code(str(error))
-                    else:
-                        st.session_state["admin_action_notice"] = approval
-                        st.rerun()
-
-                _render_registration_action_row(
-                    card_key,
-                    name,
-                    request_id,
-                    row_number,
-                    is_approved=False,
-                    receipt_path=receipt_path,
-                    receipt_ready=receipt_ready,
-                    phone_digits="",
-                    credentials="",
-                    approve_callback=_approve_pending_request,
-                )
-
-                with st.expander("✏️ Edit request details"):
-                    gender_options = [
-                        "Male",
-                        "Female",
-                        "Other",
-                        "Prefer not to say",
-                    ]
-                    current_gender = clean_text(row.get("gender"))
-                    if current_gender and current_gender not in gender_options:
-                        gender_options.append(current_gender)
-                    blood_options = [
-                        "Unknown",
-                        "A+",
-                        "A-",
-                        "B+",
-                        "B-",
-                        "AB+",
-                        "AB-",
-                        "O+",
-                        "O-",
-                    ]
-                    current_blood = clean_text(row.get("blood_group"))
-                    if current_blood and current_blood not in blood_options:
-                        blood_options.append(current_blood)
-
-                    with st.form(f"edit_reg_request_{card_key}"):
-                        edit_left, edit_right = st.columns(2)
-                        with edit_left:
-                            edit_name = st.text_input(
-                                "Full name",
-                                value=clean_text(row.get("full_name")),
-                                key=f"edit_name_{card_key}",
-                            )
-                            edit_cnic = st.text_input(
-                                "CNIC",
-                                value=clean_text(row.get("cnic")),
-                                key=f"edit_cnic_{card_key}",
-                            )
-                            edit_phone = st.text_input(
-                                "Phone / WhatsApp",
-                                value=clean_text(row.get("phone")),
-                                key=f"edit_phone_{card_key}",
-                            )
-                            edit_email = st.text_input(
-                                "Email",
-                                value=clean_text(row.get("email")),
-                                key=f"edit_email_{card_key}",
-                            )
-                            edit_username = st.text_input(
-                                "Preferred username",
-                                value=clean_text(row.get("preferred_username")),
-                                key=f"edit_username_{card_key}",
-                            )
-                        with edit_right:
-                            edit_dob = st.text_input(
-                                "Date of birth (YYYY-MM-DD)",
-                                value=clean_text(row.get("date_of_birth")),
-                                key=f"edit_dob_{card_key}",
-                            )
-                            edit_age = st.text_input(
-                                "Age",
-                                value=clean_text(row.get("age")),
-                                key=f"edit_age_{card_key}",
-                            )
-                            edit_gender = st.selectbox(
-                                "Gender",
-                                gender_options,
-                                index=gender_options.index(current_gender)
-                                if current_gender in gender_options
-                                else 0,
-                                key=f"edit_gender_{card_key}",
-                            )
-                            edit_blood = st.selectbox(
-                                "Blood group",
-                                blood_options,
-                                index=blood_options.index(current_blood)
-                                if current_blood in blood_options
-                                else 0,
-                                key=f"edit_blood_{card_key}",
-                            )
-                            edit_address = st.text_input(
-                                "Address / city",
-                                value=clean_text(row.get("address")),
-                                key=f"edit_address_{card_key}",
-                            )
-
-                        edit_em_left, edit_em_right = st.columns(2)
-                        with edit_em_left:
-                            edit_emergency_name = st.text_input(
-                                "Emergency contact name",
-                                value=clean_text(row.get("emergency_contact_name")),
-                                key=f"edit_emergency_name_{card_key}",
-                            )
-                        with edit_em_right:
-                            edit_emergency_phone = st.text_input(
-                                "Emergency contact number",
-                                value=clean_text(row.get("emergency_contact_phone")),
-                                key=f"edit_emergency_phone_{card_key}",
-                            )
-
-                        edit_saved = st.form_submit_button(
-                            "💾 Save changes",
-                            use_container_width=True,
-                            type="primary",
-                        )
-
-                    if edit_saved:
-                        if not edit_name.strip() or not edit_phone.strip():
-                            st.warning("Full name and phone are required.")
-                        elif edit_email.strip() and not valid_email(edit_email):
-                            st.warning("Enter a valid email address.")
-                        else:
-                            normalized_edit_username = normalize_username(edit_username)
-                            if edit_username.strip() and not re.fullmatch(
-                                r"[a-z0-9_.-]{3,30}", normalized_edit_username
-                            ):
-                                st.warning(
-                                    "Username must be 3-30 characters "
-                                    "(letters, numbers, _, . or -)."
-                                )
-                            elif update_registration_request(
-                                request_id,
-                                row_number=row_number,
-                                full_name=edit_name.strip(),
-                                cnic=edit_cnic.strip(),
-                                phone=edit_phone.strip(),
-                                email=edit_email.strip(),
-                                date_of_birth=edit_dob.strip(),
-                                age=edit_age.strip(),
-                                gender=edit_gender,
-                                blood_group=edit_blood,
-                                address=edit_address.strip(),
-                                emergency_contact_name=edit_emergency_name.strip(),
-                                emergency_contact_phone=edit_emergency_phone.strip(),
-                                preferred_username=normalized_edit_username,
-                            ):
-                                st.session_state["admin_action_notice"] = (
-                                    f"Updated request {request_id}."
-                                )
-                                st.rerun()
-                            else:
-                                st.error(
-                                    "Could not save the changes. Check Google Sheets "
-                                    "access and try again."
-                                )
+    with st.container(key="req_table_reg"):
+        _request_table_header("reg", _REGISTRATION_COLUMNS)
+        for row in pending:
+            _render_registration_table_row(row)
 
 
 # ---------------------------------------------------------
@@ -7177,7 +7663,133 @@ def _render_doctor_accounts_tab() -> None:
         st.info("No doctor accounts yet.")
 
 
+_DOCTOR_CLINIC_COLUMNS: list[tuple[str, float]] = [
+    ("Doctor", 1.7),
+    ("PMDC", 1.0),
+    ("Clinic", 1.7),
+    ("Requested", 1.3),
+    ("Status", 0.8),
+    ("Action", 1.5),
+]
+
+
+def _render_doctor_clinic_request_row(row: dict[str, str]) -> None:
+    """One doctor clinic join request as a table row."""
+    request_id = clean_text(row.get("request_id"))
+    row_key = (
+        re.sub(r"[^a-z0-9]+", "_", request_id.casefold()).strip("_")
+        or f"row_{row.get('row')}"
+    )
+    status = clean_text(row.get("status"))
+    pending = status.casefold() == "pending"
+    doctor_label = clean_text(row.get("doctor_name")) or clean_text(row.get("doctor_id"))
+
+    with st.container(key=f"req_row_dcr_{row_key}"):
+        cells = st.columns(
+            [weight for _, weight in _DOCTOR_CLINIC_COLUMNS],
+            vertical_alignment="center",
+        )
+        with cells[0]:
+            st.markdown(
+                _table_cell(
+                    "Doctor",
+                    f'<span class="req-name">{html.escape(doctor_label)}</span>',
+                    html.escape(clean_text(row.get("doctor_id"))),
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[1]:
+            st.markdown(
+                _table_cell("PMDC", html.escape(clean_text(row.get("pmdc_no")) or "N/A")),
+                unsafe_allow_html=True,
+            )
+        with cells[2]:
+            st.markdown(
+                _table_cell(
+                    "Clinic",
+                    f"<b>{html.escape(clean_text(row.get('clinic_name')) or 'Unknown clinic')}</b>",
+                    html.escape(clean_text(row.get("clinic_id"))),
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[3]:
+            st.markdown(
+                _table_cell(
+                    "Requested",
+                    f"{html.escape(clean_text(row.get('created_at')) or 'N/A')}<br>"
+                    f"{html.escape(request_id)}",
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[4]:
+            st.markdown(
+                _table_cell("Status", _status_pill(status)),
+                unsafe_allow_html=True,
+            )
+        with cells[5]:
+            if not pending:
+                st.markdown(
+                    _table_cell("Action", f"Status: {html.escape(status.title())}"),
+                    unsafe_allow_html=True,
+                )
+            else:
+                approve_col, reject_col = st.columns(2)
+                with approve_col:
+                    if st.button(
+                        "✅ Approve",
+                        key=f"dcr_approve_{request_id}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        user = find_user_by_id(row["doctor_id"])
+                        if not user:
+                            st.error(
+                                f"Doctor account {row['doctor_id']} was not found. "
+                                "No clinic was linked."
+                            )
+                        else:
+                            linked = link_clinic_to_user(
+                                row["doctor_id"],
+                                clean_text(row["clinic_id"]),
+                            )
+                            approved = update_doctor_clinic_request(
+                                request_id,
+                                row_number=int(row["row"]),
+                                status="approved",
+                            )
+                            if linked and approved:
+                                st.session_state["admin_action_notice"] = (
+                                    f"Approved only request **{request_id}**. "
+                                    f"{doctor_label} is now "
+                                    f"linked to {row['clinic_name']}."
+                                )
+                            else:
+                                st.session_state["admin_action_notice"] = (
+                                    f"Request {request_id} was only partially "
+                                    "updated. Check the doctor account and retry."
+                                )
+                            st.rerun()
+                with reject_col:
+                    if st.button(
+                        "✕ Reject",
+                        key=f"dcr_reject_{request_id}",
+                        use_container_width=True,
+                    ):
+                        rejected = update_doctor_clinic_request(
+                            request_id,
+                            row_number=int(row["row"]),
+                            status="rejected",
+                        )
+                        st.session_state["admin_action_notice"] = (
+                            f"Rejected only request **{request_id}**."
+                            if rejected
+                            else f"Request {request_id} could not be rejected."
+                        )
+                        st.rerun()
+
+
 def _render_doctor_clinic_requests_tab() -> None:
+    st.markdown(_REQUEST_TABLES_CSS, unsafe_allow_html=True)
     st.subheader("Doctor Clinic Join Requests")
     st.caption(
         "Approve links the requested clinic to the doctor's account. "
@@ -7188,78 +7800,140 @@ def _render_doctor_clinic_requests_tab() -> None:
         st.info("No doctor clinic requests yet.")
         return
     rows.sort(key=lambda row: row.get("created_at", ""), reverse=True)
-    for row in rows:
-        with st.container(border=True):
-            cols = st.columns([3, 2])
-            with cols[0]:
+    # Pending requests on top; handled ones stay below in newest-first order.
+    rows.sort(key=lambda row: clean_text(row.get("status")).casefold() != "pending")
+    with st.container(key="req_table_dcr"):
+        _request_table_header("dcr", _DOCTOR_CLINIC_COLUMNS)
+        for row in rows:
+            _render_doctor_clinic_request_row(row)
+
+
+_PATIENT_CLINIC_COLUMNS: list[tuple[str, float]] = [
+    ("Patient", 1.8),
+    ("Patient ID", 1.1),
+    ("Clinic", 1.8),
+    ("Requested", 1.3),
+    ("Status", 0.8),
+    ("Action", 1.5),
+]
+
+
+def _render_patient_clinic_request_row(row: dict[str, str]) -> None:
+    """One patient clinic join request as a table row."""
+    request_id = clean_text(row.get("request_id"))
+    row_key = (
+        re.sub(r"[^a-z0-9]+", "_", request_id.casefold()).strip("_")
+        or f"row_{row.get('row')}"
+    )
+    status = clean_text(row.get("status"))
+    pending = status.casefold() == "pending"
+    patient_label = clean_text(row.get("patient_name")) or clean_text(row.get("patient_id"))
+
+    with st.container(key=f"req_row_pcr_{row_key}"):
+        cells = st.columns(
+            [weight for _, weight in _PATIENT_CLINIC_COLUMNS],
+            vertical_alignment="center",
+        )
+        with cells[0]:
+            st.markdown(
+                _table_cell(
+                    "Patient",
+                    f'<span class="req-name">{html.escape(patient_label)}</span>',
+                    html.escape(request_id),
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[1]:
+            st.markdown(
+                _table_cell("Patient ID", html.escape(clean_text(row.get("patient_id")))),
+                unsafe_allow_html=True,
+            )
+        with cells[2]:
+            st.markdown(
+                _table_cell(
+                    "Clinic",
+                    f"<b>{html.escape(clean_text(row.get('clinic_name')) or 'Unknown clinic')}</b>",
+                    html.escape(clean_text(row.get("clinic_id"))),
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[3]:
+            st.markdown(
+                _table_cell(
+                    "Requested",
+                    html.escape(clean_text(row.get("created_at")) or "N/A"),
+                ),
+                unsafe_allow_html=True,
+            )
+        with cells[4]:
+            st.markdown(
+                _table_cell("Status", _status_pill(status)),
+                unsafe_allow_html=True,
+            )
+        with cells[5]:
+            if not pending:
                 st.markdown(
-                    f"**{row['doctor_name'] or row['doctor_id']}** · "
-                    f"PMDC {row['pmdc_no'] or 'N/A'}<br>"
-                    f"Wants to join **{row['clinic_name']}**<br>"
-                    f"<span style='font-size:0.78rem;color:#64748b;'>"
-                    f"{row['request_id']} · {row['created_at']}</span>",
+                    _table_cell("Action", f"Status: {html.escape(status.title())}"),
                     unsafe_allow_html=True,
                 )
-            with cols[1]:
-                status = clean_text(row["status"]).casefold()
-                if status == "pending":
-                    approve_col, reject_col = st.columns(2)
-                    with approve_col:
-                        if st.button(
-                            "✅ Approve",
-                            key=f"dcr_approve_{row['request_id']}",
-                            use_container_width=True,
-                        ):
-                            user = find_user_by_id(row["doctor_id"])
-                            if not user:
-                                st.error(
-                                    f"Doctor account {row['doctor_id']} was not found. "
-                                    "No clinic was linked."
+            else:
+                approve_col, reject_col = st.columns(2)
+                with approve_col:
+                    if st.button(
+                        "✅ Approve",
+                        key=f"pcr_approve_{request_id}",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        user = find_user_by_id(row["patient_id"])
+                        if not user:
+                            st.error(
+                                f"Patient account {row['patient_id']} was not found. "
+                                "No clinic was linked."
+                            )
+                        else:
+                            linked = link_clinic_to_user(
+                                row["patient_id"],
+                                clean_text(row["clinic_id"]),
+                            )
+                            approved = update_patient_clinic_request(
+                                request_id,
+                                row_number=int(row["row"]),
+                                status="approved",
+                            )
+                            if linked and approved:
+                                st.session_state["admin_action_notice"] = (
+                                    f"Approved only request **{request_id}**. "
+                                    f"{patient_label} is now "
+                                    f"linked to {row['clinic_name']}."
                                 )
                             else:
-                                linked = link_clinic_to_user(
-                                    row["doctor_id"],
-                                    clean_text(row["clinic_id"]),
+                                st.session_state["admin_action_notice"] = (
+                                    f"Request {request_id} was only partially "
+                                    "updated. Check the patient account and retry."
                                 )
-                                approved = update_doctor_clinic_request(
-                                    row["request_id"],
-                                    row_number=int(row["row"]),
-                                    status="approved",
-                                )
-                                if linked and approved:
-                                    st.session_state["admin_action_notice"] = (
-                                        f"Approved only request **{row['request_id']}**. "
-                                        f"{row['doctor_name'] or row['doctor_id']} is now "
-                                        f"linked to {row['clinic_name']}."
-                                    )
-                                else:
-                                    st.session_state["admin_action_notice"] = (
-                                        f"Request {row['request_id']} was only partially "
-                                        "updated. Check the doctor account and retry."
-                                    )
-                                st.rerun()
-                    with reject_col:
-                        if st.button(
-                            "✕ Reject",
-                            key=f"dcr_reject_{row['request_id']}",
-                            use_container_width=True,
-                        ):
-                            rejected = update_doctor_clinic_request(
-                                row["request_id"],
-                                row_number=int(row["row"]),
-                                status="rejected",
-                            )
-                            st.session_state["admin_action_notice"] = (
-                                f"Rejected only request **{row['request_id']}**."
-                                if rejected
-                                else f"Request {row['request_id']} could not be rejected."
-                            )
                             st.rerun()
-                else:
-                    st.markdown(f"Status: **{row['status'].title()}**")
+                with reject_col:
+                    if st.button(
+                        "✕ Reject",
+                        key=f"pcr_reject_{request_id}",
+                        use_container_width=True,
+                    ):
+                        rejected = update_patient_clinic_request(
+                            request_id,
+                            row_number=int(row["row"]),
+                            status="rejected",
+                        )
+                        st.session_state["admin_action_notice"] = (
+                            f"Rejected only request **{request_id}**."
+                            if rejected
+                            else f"Request {request_id} could not be rejected."
+                        )
+                        st.rerun()
 
 
 def _render_patient_clinic_requests_tab() -> None:
+    st.markdown(_REQUEST_TABLES_CSS, unsafe_allow_html=True)
     st.subheader("Patient Clinic Join Requests")
     st.caption(
         "Approve links the requested clinic to the patient's account. "
@@ -7270,75 +7944,12 @@ def _render_patient_clinic_requests_tab() -> None:
         st.info("No patient clinic requests yet.")
         return
     rows.sort(key=lambda row: row.get("created_at", ""), reverse=True)
-    for row in rows:
-        with st.container(border=True):
-            cols = st.columns([3, 2])
-            with cols[0]:
-                st.markdown(
-                    f"**{row['patient_name'] or row['patient_id']}** · "
-                    f"{row['patient_id']}<br>"
-                    f"Wants to join **{row['clinic_name']}**<br>"
-                    f"<span style='font-size:0.78rem;color:#64748b;'>"
-                    f"{row['request_id']} · {row['created_at']}</span>",
-                    unsafe_allow_html=True,
-                )
-            with cols[1]:
-                status = clean_text(row["status"]).casefold()
-                if status == "pending":
-                    approve_col, reject_col = st.columns(2)
-                    with approve_col:
-                        if st.button(
-                            "✅ Approve",
-                            key=f"pcr_approve_{row['request_id']}",
-                            use_container_width=True,
-                        ):
-                            user = find_user_by_id(row["patient_id"])
-                            if not user:
-                                st.error(
-                                    f"Patient account {row['patient_id']} was not found. "
-                                    "No clinic was linked."
-                                )
-                            else:
-                                linked = link_clinic_to_user(
-                                    row["patient_id"],
-                                    clean_text(row["clinic_id"]),
-                                )
-                                approved = update_patient_clinic_request(
-                                    row["request_id"],
-                                    row_number=int(row["row"]),
-                                    status="approved",
-                                )
-                                if linked and approved:
-                                    st.session_state["admin_action_notice"] = (
-                                        f"Approved only request **{row['request_id']}**. "
-                                        f"{row['patient_name'] or row['patient_id']} is now "
-                                        f"linked to {row['clinic_name']}."
-                                    )
-                                else:
-                                    st.session_state["admin_action_notice"] = (
-                                        f"Request {row['request_id']} was only partially "
-                                        "updated. Check the patient account and retry."
-                                    )
-                                st.rerun()
-                    with reject_col:
-                        if st.button(
-                            "✕ Reject",
-                            key=f"pcr_reject_{row['request_id']}",
-                            use_container_width=True,
-                        ):
-                            rejected = update_patient_clinic_request(
-                                row["request_id"],
-                                row_number=int(row["row"]),
-                                status="rejected",
-                            )
-                            st.session_state["admin_action_notice"] = (
-                                f"Rejected only request **{row['request_id']}**."
-                                if rejected
-                                else f"Request {row['request_id']} could not be rejected."
-                            )
-                            st.rerun()
-                else:
-                    st.markdown(f"Status: **{row['status'].title()}**")
+    # Pending requests on top; handled ones stay below in newest-first order.
+    rows.sort(key=lambda row: clean_text(row.get("status")).casefold() != "pending")
+    with st.container(key="req_table_pcr"):
+        _request_table_header("pcr", _PATIENT_CLINIC_COLUMNS)
+        for row in rows:
+            _render_patient_clinic_request_row(row)
 
 
 def admin_page() -> None:
