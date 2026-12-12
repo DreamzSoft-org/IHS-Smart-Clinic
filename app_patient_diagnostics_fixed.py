@@ -2017,11 +2017,13 @@ def record_commission(
             ],
             value_input_option="RAW",
         )
+        _invalidate_sheet_cache(list_commissions)
         return True
     except Exception:
         return False
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def list_commissions() -> list[dict]:
     try:
         worksheet = ensure_commissions_worksheet()
@@ -2061,6 +2063,7 @@ def mark_commission_status(row: int, status: str) -> bool:
         if not col:
             col = 10
         worksheet.update_cell(int(row), int(col), status)
+        _invalidate_sheet_cache(list_commissions)
         return True
     except Exception:
         return False
@@ -2124,17 +2127,52 @@ def _call_with_retry(fn, attempts: int = 5, base_delay: float = 0.4, label: str 
         except Exception as error:
             last_exc = error
             msg = str(error).lower()
+            rate_limited = any(
+                token in msg
+                for token in (
+                    "429", "quota exceeded", "rate limit", "resource_exhausted",
+                    "too many requests",
+                )
+            )
             transient = (
                 "connection aborted", "remotedisconnected", "disconnected",
                 "unexpected_eof", "ssl", "timeout", "timed out",
                 "connection reset", "connection refused",
             )
+            if rate_limited:
+                # Google Sheets quotas reset after a minute. Retry briefly in
+                # case the window has just rolled over, then let the caller
+                # show a clear "wait a moment" message instead of spamming.
+                if attempt >= min(attempts, 3):
+                    break
+                _time.sleep(2.0 * attempt)
+                continue
             if not any(token in msg for token in transient):
                 raise
             if attempt == attempts:
                 break
             _time.sleep(base_delay * (2 ** (attempt - 1)))
     raise last_exc
+
+
+def _invalidate_sheet_cache(*cache_functions) -> None:
+    """Drop cached sheet reads after a write so the next page load is fresh."""
+    for cache_function in cache_functions:
+        try:
+            cache_function.clear()
+        except Exception:
+            pass
+
+
+def _is_sheet_quota_error(error: object) -> bool:
+    message = str(error).lower()
+    return any(
+        token in message
+        for token in (
+            "429", "quota exceeded", "rate limit", "resource_exhausted",
+            "too many requests",
+        )
+    )
 
 
 def _authorized_sheets_client():
@@ -2203,6 +2241,7 @@ def get_payments_worksheet():
     return worksheet
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def list_service_subscriptions() -> list[dict[str, object]]:
     """All service-subscription rows (data rows only). Never raises."""
     rows: list[dict[str, object]] = []
@@ -2288,6 +2327,7 @@ def upsert_service_subscription(
             )
         else:
             worksheet.append_row(values, value_input_option="RAW")
+        _invalidate_sheet_cache(list_service_subscriptions)
         return True
     except Exception:
         return False
@@ -2381,6 +2421,7 @@ def get_registration_requests_worksheet():
     return worksheet
 
 
+@st.cache_data(ttl=15, show_spinner=False)
 def list_registration_requests() -> list[dict[str, object]]:
     """All registration requests (never raises)."""
     rows: list[dict[str, object]] = []
@@ -2433,6 +2474,7 @@ def create_registration_request(details: dict[str, str]) -> str:
         clean_text(details.get("pmdc_no")),
     ]
     worksheet.append_row(values, value_input_option="RAW")
+    _invalidate_sheet_cache(list_registration_requests)
     return request_id
 
 
@@ -2442,22 +2484,39 @@ def update_registration_request(
     """Update selected fields of one registration request.
 
     ``row_number`` pins the write to the exact sheet row the admin clicked.
-    Without it, a duplicate/reference collision could resolve to the wrong
-    request and make an approval appear to affect unrelated rows.
+    When it is provided only the changed cells are written, so approval does
+    not need to re-read the whole registration sheet (which was exhausting the
+    Google Sheets read quota).
     """
     try:
+        import gspread
+
         worksheet = get_registration_requests_worksheet()
-        target = None
         if row_number is not None:
-            for row in list_registration_requests():
-                if int(row["row"]) == int(row_number):
-                    target = row
-                    break
-        if target is None:
-            for row in list_registration_requests():
-                if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
-                    target = row
-                    break
+            updates = [
+                gspread.Cell(
+                    int(row_number),
+                    REGISTRATION_REQUEST_HEADERS.index(name) + 1,
+                    clean_text(value),
+                )
+                for name, value in fields.items()
+                if name in REGISTRATION_REQUEST_HEADERS
+            ]
+            if updates:
+                _call_with_retry(
+                    lambda: worksheet.update_cells(updates),
+                    attempts=3,
+                    base_delay=1.0,
+                    label="update registration request",
+                )
+            _invalidate_sheet_cache(list_registration_requests)
+            return True
+
+        target = None
+        for row in list_registration_requests():
+            if clean_text(row["request_id"]).casefold() == clean_text(request_id).casefold():
+                target = row
+                break
         if target is None:
             return False
         values = [
@@ -2466,13 +2525,13 @@ def update_registration_request(
         for name, value in fields.items():
             if name in REGISTRATION_REQUEST_HEADERS:
                 values[REGISTRATION_REQUEST_HEADERS.index(name)] = clean_text(value)
-        row_number = int(target["row"])
+        resolved_row = int(target["row"])
         worksheet.update(
             [values],
-            f"A{row_number}:{chr(ord('A') + len(REGISTRATION_REQUEST_HEADERS) - 1)}{row_number}",
+            f"A{resolved_row}:{chr(ord('A') + len(REGISTRATION_REQUEST_HEADERS) - 1)}{resolved_row}",
             value_input_option="RAW",
         )
-        st.cache_resource.clear()
+        _invalidate_sheet_cache(list_registration_requests)
         return True
     except Exception:
         return False
@@ -2509,7 +2568,7 @@ def delete_registration_request(
         if target is None:
             return False
         worksheet.delete_rows(int(target["row"]))
-        st.cache_resource.clear()
+        _invalidate_sheet_cache(list_registration_requests)
         return True
     except Exception:
         return False
@@ -2611,6 +2670,7 @@ def _read_clinic_rows(sheet_name: str, headers: list[str]) -> list[dict[str, str
     return rows
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def list_doctor_clinic_requests() -> list[dict[str, str]]:
     return _read_clinic_rows(
         DOCTOR_CLINIC_REQUESTS_SHEET, DOCTOR_CLINIC_REQUEST_HEADERS
@@ -2644,6 +2704,7 @@ def create_doctor_clinic_request(
         ],
         value_input_option="RAW",
     )
+    _invalidate_sheet_cache(list_doctor_clinic_requests)
     return request_id
 
 
@@ -2682,7 +2743,7 @@ def update_doctor_clinic_request(
             f"A{target_row}:{last_column}{target_row}",
             value_input_option="RAW",
         )
-        st.cache_resource.clear()
+        _invalidate_sheet_cache(list_doctor_clinic_requests)
         return True
     except Exception:
         return False
@@ -2701,6 +2762,7 @@ PATIENT_CLINIC_REQUEST_HEADERS = [
 ]
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def list_patient_clinic_requests() -> list[dict[str, str]]:
     return _read_clinic_rows(
         PATIENT_CLINIC_REQUESTS_SHEET, PATIENT_CLINIC_REQUEST_HEADERS
@@ -2732,6 +2794,7 @@ def create_patient_clinic_request(
         ],
         value_input_option="RAW",
     )
+    _invalidate_sheet_cache(list_patient_clinic_requests)
     return request_id
 
 
@@ -2770,7 +2833,7 @@ def update_patient_clinic_request(
             f"A{target_row}:{last_column}{target_row}",
             value_input_option="RAW",
         )
-        st.cache_resource.clear()
+        _invalidate_sheet_cache(list_patient_clinic_requests)
         return True
     except Exception:
         return False
@@ -2795,6 +2858,7 @@ def link_clinic_to_user(user_id: str, clinic_id: str) -> bool:
     return update_user_fields(user_id, {"clinic_id": ",".join(current)})
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def list_patient_checkins(patient_id: str = "") -> list[dict[str, str]]:
     rows = _read_clinic_rows(CLINIC_CHECKINS_SHEET, CLINIC_CHECKIN_HEADERS)
     if patient_id:
@@ -2829,6 +2893,7 @@ def record_patient_checkin(
         ],
         value_input_option="RAW",
     )
+    _invalidate_sheet_cache(list_patient_checkins)
     return checkin_id
 
 
@@ -3276,6 +3341,7 @@ def render_receipt_uploader(
         )
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def get_all_patients() -> list[dict[str, str]]:
     """Return clinical records plus newly registered patient accounts."""
     worksheet = get_patients_worksheet()
@@ -3350,6 +3416,7 @@ def google_sheet_ready() -> tuple[bool, str]:
         return False, str(error)
 
 
+@st.cache_data(ttl=20, show_spinner=False)
 def get_all_users() -> list[dict[str, str]]:
     worksheet = get_users_worksheet()
     records = worksheet.get_all_records(expected_headers=USER_HEADERS)
@@ -3497,10 +3564,11 @@ def find_user_by_pmdc(pmdc_no: str) -> dict[str, str] | None:
     for user in get_all_users():
         if normalize_pmdc(user.get("pmdc_no", "")) == target:
             return user
-    # Backward compatibility: older doctor accounts used PMDC as username.
-    for user in get_all_users():
-        if clean_text(user.get("user_type", "")).casefold() == "doctor" and \
-           normalize_pmdc(user.get("username", "")) == target:
+        # Backward compatibility: older doctor accounts used PMDC as username.
+        if (
+            clean_text(user.get("user_type", "")).casefold() == "doctor"
+            and normalize_pmdc(user.get("username", "")) == target
+        ):
             return user
     return None
 
@@ -3508,27 +3576,23 @@ def find_user_by_pmdc(pmdc_no: str) -> dict[str, str] | None:
 def update_user_fields(user_id: str, fields: dict[str, str]) -> bool:
     """Update selected columns of an existing Users row (never touches passwords)."""
     try:
-        worksheet = get_users_worksheet()
-        target_row = None
-        for row_number, user in enumerate(get_all_users(), start=2):
-            if clean_text(user.get("user_id")).casefold() == clean_text(user_id).casefold():
-                target_row = row_number
-                break
-        if target_row is None:
-            return False
+        import gspread
 
-        values = [clean_text(value) for value in worksheet.row_values(target_row)]
-        values += [""] * max(0, len(USER_HEADERS) - len(values))
-        for key, value in fields.items():
-            if key in USER_HEADERS:
-                values[USER_HEADERS.index(key)] = clean_text(value)
-        last_column = _column_letter(len(USER_HEADERS))
-        worksheet.update(
-            [values[: len(USER_HEADERS)]],
-            f"A{target_row}:{last_column}{target_row}",
-            value_input_option="RAW",
-        )
-        st.cache_resource.clear()
+        worksheet = get_users_worksheet()
+        user_id_cell = worksheet.find(clean_text(user_id), in_column=1)
+        updates = [
+            gspread.Cell(
+                user_id_cell.row,
+                USER_HEADERS.index(key) + 1,
+                clean_text(value),
+            )
+            for key, value in fields.items()
+            if key in USER_HEADERS
+        ]
+        if not updates:
+            return False
+        worksheet.update_cells(updates)
+        _invalidate_sheet_cache(get_all_users, get_all_patients)
         return True
     except Exception:
         return False
@@ -3570,6 +3634,7 @@ def reset_password_by_user_id(
     password_salt_column = USER_HEADERS.index("password_salt") + 1
     worksheet.update_cell(user_id_cell.row, password_hash_column, password_hash)
     worksheet.update_cell(user_id_cell.row, password_salt_column, password_salt)
+    _invalidate_sheet_cache(get_all_users)
 
 def migrate_legacy_user(
     user: dict[str, str],
@@ -3627,6 +3692,7 @@ def migrate_legacy_user(
         [migrated.get(header, "") for header in USER_HEADERS],
         value_input_option="RAW",
     )
+    _invalidate_sheet_cache(get_all_users, get_all_patients)
     return migrated
 
 
@@ -3638,6 +3704,7 @@ def create_user(
     user_type: str,
     gender: str,
     other_user_type: str = "",
+    profile: dict[str, str] | None = None,
 ) -> dict[str, str]:
     worksheet = get_users_worksheet()
 
@@ -3666,26 +3733,30 @@ def create_user(
         else ""
     )
 
-    row = [
-        user_id,
-        full_name.strip(),
-        normalized_email,
-        normalized_username,
-        password_hash,
-        password_salt,
-        now,
-        now,
-        normalized_user_type,
-        normalized_other_type,
-        "",  # age
-        clean_text(gender),
-        "",  # date_of_birth
-        "",  # contact_info
-        "",  # cnic_id
-        "",  # profile_photo
-        "",  # pmdc_no
-        DEFAULT_CLINIC_ID,  # clinic_id
-    ]
+    # Accept the optional profile fields in the same append, so approval does
+    # not have to make extra reads/writes to fill them in afterwards.
+    row_map = {
+        header: clean_text((profile or {}).get(header))
+        for header in USER_HEADERS
+    }
+    row_map.update(
+        {
+            "user_id": user_id,
+            "full_name": full_name.strip(),
+            "email": normalized_email,
+            "username": normalized_username,
+            "password_hash": password_hash,
+            "password_salt": password_salt,
+            "created_at": now,
+            "last_login": now,
+            "user_type": normalized_user_type,
+            "other_user_type": normalized_other_type,
+            "gender": clean_text(gender),
+            "clinic_id": clean_text(row_map.get("clinic_id")) or DEFAULT_CLINIC_ID,
+        }
+    )
+    row = [row_map[header] for header in USER_HEADERS]
+
     with USER_ID_LOCK:
         # Recheck immediately before writing in case this function is changed
         # later to do more work between ID generation and insertion.
@@ -3696,24 +3767,19 @@ def create_user(
         if user_id.casefold() in current_ids:
             user_id = generate_unique_user_id(get_all_users())
             row[0] = user_id
-        worksheet.append_row(row, value_input_option="RAW")
+        _call_with_retry(
+            lambda: worksheet.append_row(row, value_input_option="RAW"),
+            attempts=3,
+            base_delay=1.0,
+            label="create user",
+        )
 
+    _invalidate_sheet_cache(get_all_users, get_all_patients)
     return {
-        "user_id": user_id,
-        "full_name": full_name.strip(),
-        "email": normalized_email,
-        "username": normalized_username,
-        "user_type": normalized_user_type,
-        "other_user_type": normalized_other_type,
-        "age": "",
-        "gender": clean_text(gender),
-        "date_of_birth": "",
-        "contact_info": "",
-        "cnic_id": "",
-        "profile_photo": "",
-        "pmdc_no": "",
-        "clinic_id": DEFAULT_CLINIC_ID,
-    }
+        key: value
+        for key, value in row_map.items()
+        if key not in {"password_hash", "password_salt"}
+    } | {"user_id": user_id}
 
 
 def update_last_login(user_id: str) -> None:
@@ -3757,6 +3823,8 @@ def save_login_session(user: dict[str, str]) -> None:
 
 def update_user_profile(user_id: str, profile: dict[str, str]) -> dict[str, str]:
     """Update editable profile fields while keeping the assigned User ID fixed."""
+    import gspread
+
     worksheet = get_users_worksheet()
     user_id_cell = worksheet.find(user_id, in_column=1)
     editable_fields = [
@@ -3774,13 +3842,16 @@ def update_user_profile(user_id: str, profile: dict[str, str]) -> dict[str, str]
         "emergency_contact_phone",
     ]
 
-    for field in editable_fields:
-        column_number = USER_HEADERS.index(field) + 1
-        worksheet.update_cell(
+    updates = [
+        gspread.Cell(
             user_id_cell.row,
-            column_number,
+            USER_HEADERS.index(field) + 1,
             clean_text(profile.get(field, "")),
         )
+        for field in editable_fields
+    ]
+    worksheet.update_cells(updates)
+    _invalidate_sheet_cache(get_all_users, get_all_patients)
 
     updated_user = next(
         (
@@ -6409,18 +6480,8 @@ def _approve_one_registration_request(
         temp_password,
         "Doctor" if is_doctor else "Patient",
         clean_text(row.get("gender")) or "Prefer not to say",
-    )
-    user_id = clean_text(user.get("user_id"))
-    if not user_id:
-        raise RuntimeError("The account could not be created.")
-
-    update_user_profile(
-        user_id,
-        {
-            "full_name": clean_text(row.get("full_name")),
-            "email": clean_text(row.get("email")),
+        profile={
             "age": clean_text(row.get("age")),
-            "gender": clean_text(row.get("gender")),
             "date_of_birth": clean_text(row.get("date_of_birth")),
             "contact_info": clean_text(row.get("phone")),
             "cnic_id": clean_text(row.get("cnic")),
@@ -6428,14 +6489,15 @@ def _approve_one_registration_request(
             "blood_group": clean_text(row.get("blood_group")),
             "emergency_contact_name": clean_text(row.get("emergency_contact_name")),
             "emergency_contact_phone": clean_text(row.get("emergency_contact_phone")),
+            "pmdc_no": pmdc_no if is_doctor else "",
+            "clinic_id": DEFAULT_CLINIC_ID,
         },
     )
-    if is_doctor:
-        update_user_fields(
-            user_id,
-            {"pmdc_no": pmdc_no, "clinic_id": DEFAULT_CLINIC_ID},
-        )
-    else:
+    user_id = clean_text(user.get("user_id"))
+    if not user_id:
+        raise RuntimeError("The account could not be created.")
+
+    if not is_doctor:
         upsert_service_subscription(
             patient_id=user_id,
             patient_name=clean_text(row.get("full_name")),
@@ -6929,7 +6991,15 @@ def _registration_approve_dialog(
             except ValueError as error:
                 st.warning(str(error))
             except Exception as error:
-                st.error(f"Request {request_id} could not be approved.")
+                if _is_sheet_quota_error(error):
+                    st.warning(
+                        "Google Sheets is temporarily rate-limited (quota exceeded). "
+                        "Please wait about a minute, then click Approve again. "
+                        "If the account was already created, check Patient/Doctor "
+                        "Records before retrying."
+                    )
+                else:
+                    st.error(f"Request {request_id} could not be approved.")
                 with st.expander("Technical error"):
                     st.code(str(error))
             else:
