@@ -1553,6 +1553,7 @@ USER_HEADERS = LEGACY_USER_HEADERS + [
     "emergency_contact_phone",
     "pmdc_no",
     "clinic_id",
+    "specialty",
 ]
 
 USER_TYPE_OPTIONS = [
@@ -1648,22 +1649,26 @@ PATIENT_HEADERS = [
 ]
 
 PATIENT_ID_PATTERN = re.compile(r"^P-(\d+)$", re.IGNORECASE)
+DOCTOR_ID_PATTERN = re.compile(r"^D-(\d+)$", re.IGNORECASE)
 USER_ID_START = 1001
 USER_ID_LOCK = threading.Lock()
 
 
-def generate_unique_user_id(users: list[dict[str, str]]) -> str:
-    """Return the next readable patient/user ID, starting at P-1001."""
+def generate_unique_user_id(users: list[dict[str, str]], user_type: str = "Patient") -> str:
+    """Return the next readable ID: P-#### for patients, D-#### for doctors."""
+    is_doctor = clean_text(user_type).casefold() == "doctor"
+    prefix = "D" if is_doctor else "P"
+    pattern = DOCTOR_ID_PATTERN if is_doctor else PATIENT_ID_PATTERN
     used_numbers = set()
     for user in users:
-        match = PATIENT_ID_PATTERN.fullmatch(clean_text(user.get("user_id")))
+        match = pattern.fullmatch(clean_text(user.get("user_id")))
         if match:
             used_numbers.add(int(match.group(1)))
 
     next_number = max(used_numbers, default=USER_ID_START - 1) + 1
     while next_number in used_numbers:
         next_number += 1
-    return f"P-{next_number}"
+    return f"{prefix}-{next_number}"
 
 
 
@@ -2368,6 +2373,7 @@ REGISTRATION_REQUEST_HEADERS = [
     # are identified by their PMDC No.
     "user_type",
     "pmdc_no",
+    "specialty",
 ]
 
 
@@ -2472,6 +2478,7 @@ def create_registration_request(details: dict[str, str]) -> str:
         "",  # temp_password (assigned on approval)
         user_type,
         clean_text(details.get("pmdc_no")),
+        clean_text(details.get("specialty")),
     ]
     worksheet.append_row(values, value_input_option="RAW")
     _invalidate_sheet_cache(list_registration_requests)
@@ -3661,7 +3668,7 @@ def migrate_legacy_user(
     user_id = clean_text(user.get("user_id"))
     used_ids = {clean_text(item.get("user_id")).casefold() for item in existing_users}
     if not user_id or user_id.casefold() in used_ids:
-        user_id = generate_unique_user_id(existing_users)
+        user_id = generate_unique_user_id(existing_users, clean_text(user.get("user_type")) or "Patient")
 
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     saved_user_type = clean_text(user.get("user_type")) or clean_text(selected_user_type)
@@ -3722,7 +3729,7 @@ def create_user(
             if normalize_username(existing_user.get("username", "")) == normalized_username:
                 raise ValueError("This username is already taken.")
 
-        user_id = generate_unique_user_id(users)
+        user_id = generate_unique_user_id(users, normalized_user_type)
         password_hash, password_salt = hash_password(password)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -3765,7 +3772,7 @@ def create_user(
             for user in get_all_users()
         }
         if user_id.casefold() in current_ids:
-            user_id = generate_unique_user_id(get_all_users())
+            user_id = generate_unique_user_id(get_all_users(), normalized_user_type)
             row[0] = user_id
         _call_with_retry(
             lambda: worksheet.append_row(row, value_input_option="RAW"),
@@ -4643,6 +4650,77 @@ def save_latest_diagnostic_report(
     temporary_file.replace(DIAGNOSTIC_REPORTS_FILE)
 
 
+
+def build_full_diagnosis_prefill(user_id: str) -> dict[str, str]:
+    """Build a text summary from saved medical history for Full Diagnosis prefill."""
+    try:
+        history = load_medical_history(user_id)
+    except Exception:
+        return {"summary": "", "notes": ""}
+    if not isinstance(history, dict):
+        return {"summary": "", "notes": ""}
+
+    def val(key):
+        return clean_text(history.get(key))
+
+    summary_parts = []
+    for label, key in [
+        ("Conditions", "conditions"),
+        ("Past medical events", "past_events"),
+        ("Current medications", "current_medications"),
+        ("Past medications", "past_medications"),
+        ("Allergies", "allergies"),
+        ("Family history", "family_history"),
+        ("Smoking", "smoking"),
+        ("Alcohol use", "alcohol_use"),
+        ("Exercise level", "exercise_level"),
+        ("Diet", "diet"),
+        ("Sleep pattern", "sleep_pattern"),
+        ("Vaccination history", "vaccination_history"),
+        ("Pregnancy history", "pregnancy_history"),
+        ("Blood transfusion history", "blood_transfusion_history"),
+        ("Mental health history", "mental_health_history"),
+        ("Implanted device", "implanted_device"),
+        ("Other information", "other_information"),
+    ]:
+        v = val(key)
+        if v and v.casefold() not in {"never smoked", "not specified"}:
+            summary_parts.append(f"{label}: {v}")
+
+    notes_parts = []
+    for label, key in [
+        ("Allergies", "allergies"),
+        ("Current medications", "current_medications"),
+        ("Past medical events", "past_events"),
+        ("Family history", "family_history"),
+    ]:
+        v = val(key)
+        if v:
+            notes_parts.append(f"{label}: {v}")
+
+    return {"summary": "\n".join(summary_parts).strip(), "notes": "\n".join(notes_parts).strip()}
+
+
+def _apply_full_diagnosis_prefill(user_id: str, force: bool = False) -> None:
+    """Prefill Full Diagnosis fields from saved medical history (no re-typing)."""
+    prefill = build_full_diagnosis_prefill(user_id)
+    summary = clean_text(prefill.get("summary"))
+    notes = clean_text(prefill.get("notes"))
+    if not summary and not notes:
+        return
+    # Simplified form keys
+    if summary and (force or not clean_text(st.session_state.get("gd_clinical_case"))):
+        st.session_state["gd_clinical_case"] = summary
+    if notes and (force or not clean_text(st.session_state.get("gd_clinical_notes"))):
+        st.session_state["gd_clinical_notes"] = notes
+    # Embedded general_diagnostics dashboard keys
+    if summary and (force or not clean_text(st.session_state.get("symptoms"))):
+        st.session_state["symptoms"] = summary
+        st.session_state["symptoms_input"] = summary
+    if notes and (force or not clean_text(st.session_state.get("clinical_notes_input"))):
+        st.session_state["clinical_notes_input"] = notes
+    st.session_state["gd_prefill_user_id"] = clean_text(user_id)
+
 def save_medical_history(user_id: str, history: dict) -> None:
     """Persist medical history until the same patient explicitly saves an edit."""
     patient_key = clean_text(user_id)
@@ -5478,7 +5556,13 @@ def _registration_request_state_key(prefix: str) -> str:
 
 
 def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> None:
-    """Persistent payment + WhatsApp + receipt instructions after signup."""
+    """Open the request-submitted popup."""
+    _registration_payment_dialog(info, prefix)
+
+
+@st.dialog("Request submitted", width="large")
+def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
+    """Popup after signup: shows submitted request, payment, and receipt upload."""
     request_id = clean_text(info.get("request_id"))
     full_name = clean_text(info.get("full_name"))
     phone = clean_text(info.get("phone"))
@@ -5492,62 +5576,56 @@ def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> Non
     emergency_name = clean_text(info.get("emergency_name"))
     emergency_phone = clean_text(info.get("emergency_phone"))
     username = clean_text(info.get("username"))
-
     user_type = clean_text(info.get("user_type")) or "Patient"
     pmdc_no = clean_text(info.get("pmdc_no"))
-    if user_type.casefold() == "doctor":
-        st.success(
-            f"Request received. Your reference is **{request_id}**. Save it; "
-            "the clinic needs it to verify your PMDC No."
-        )
+    specialty = clean_text(info.get("specialty"))
+    is_doctor = user_type.casefold() == "doctor"
+
+    st.success(f"Your {('doctor' if is_doctor else 'patient')} request has been submitted.")
+    st.markdown(f"**Reference:** `{request_id}`")
+    st.caption("Save this reference. The clinic uses it to find your request.")
+
+    if is_doctor:
+        if specialty:
+            st.markdown(f"**Specialty:** {specialty}")
         st.info(
-            "**Next step:** the clinic verifies your PMDC registration and creates "
-            "your doctor login. Doctor accounts are free. Your Doctor ID, username "
-            "and temporary password are sent on WhatsApp."
+            "**Next step (no registration fee):** the clinic will verify your PMDC number and then create your account. "
+            "After approval you will receive your **Doctor ID (starts with D-)**, username and temporary password on WhatsApp."
         )
+        specialty = clean_text(info.get("specialty"))
         admin_message = (
             "Assalamualaikum, new doctor registration request on IHS:\n"
             f"Reference: {request_id}\n"
             f"Name: {full_name or '-'}\n"
             f"PMDC No.: {pmdc_no or '-'}\n"
+            f"Specialty: {specialty or '-'}\n"
             f"WhatsApp / phone: {phone or '-'}\n"
             f"Email: {email or '-'}\n"
             f"Preferred username: {username or '-'}\n"
-            "Please verify and create the doctor account."
+            "Please verify PMDC and create the doctor account."
         )
-        st.link_button(
-            "📲 Send my details to the clinic on WhatsApp",
-            _wa_link(admin_message),
-            use_container_width=True,
-        )
-        if st.button("Register another account", key=f"{prefix}_new_doctor_request"):
+        st.link_button("Send my details to the clinic on WhatsApp", _wa_link(admin_message), use_container_width=True)
+        if st.button("Done", key=f"{prefix}_new_doctor_request", use_container_width=True):
             st.session_state.pop(_registration_request_state_key(prefix), None)
             st.rerun()
         return
 
-    st.success(
-        f"Request received. Your reference is **{request_id}**. Save it; "
-        "the clinic needs it to confirm your registration."
-    )
-    st.info(
-        "**Next step:** pay the **Rs. 280** registration fee by bank transfer, then "
-        "**upload the receipt of payment below**. Send the same receipt to the clinic "
-        "on WhatsApp using the button. Your login is created only after the clinic "
-        "verifies the payment."
+    st.warning(
+        "**Payment pending (Rs. 280):** pay the registration fee, then upload the receipt below. "
+        "Your account (Patient ID, username and password) is created only after the clinic verifies the payment."
     )
     st.markdown(
         f"""
         <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;
-                    background:#ffffff; font-size:0.8rem; color:#0f172a; line-height:1.6;">
-          <b>Bank:</b> {BANK_DETAILS['bank']} &nbsp;·&nbsp;
-          <b>A/C:</b> {BANK_DETAILS['account_number']}<br/>
+                    background:#ffffff; font-size:0.8rem; color:#0f172a; line-height:1.6; margin-bottom:10px;">
+          <b>Bank:</b> {BANK_DETAILS['bank']} &nbsp;|&nbsp; <b>A/C:</b> {BANK_DETAILS['account_number']}<br/>
           <b>Title:</b> {BANK_DETAILS['account_title']}<br/>
-          <b>IBAN:</b> {BANK_DETAILS['iban']}
+          <b>IBAN:</b> {BANK_DETAILS['iban']}<br/>
+          <b>Amount:</b> Rs. 280
         </div>
         """,
         unsafe_allow_html=True,
     )
-
     admin_message = (
         "Assalamualaikum, new patient registration request on IHS:\n"
         f"Reference: {request_id}\n"
@@ -5561,24 +5639,13 @@ def _render_registration_payment_panel(info: dict[str, str], prefix: str) -> Non
         f"Address: {address or '-'}\n"
         f"Emergency contact: {emergency_name or '-'} {emergency_phone}\n"
         f"Preferred username: {username or '-'}\n"
-        "Rs. 280 registration fee; receipt of payment to follow. "
-        "Please verify and create the account."
+        "Rs. 280 registration fee; receipt attached/follows. Please verify and create the account."
     )
-    st.link_button(
-        "📲 Send my details and receipt info to the clinic on WhatsApp",
-        _wa_link(admin_message),
-        use_container_width=True,
-    )
-
-    st.markdown("##### Upload receipt of payment")
-    st.caption(
-        "After the bank transfer, attach the receipt image/PDF here. The admin can "
-        "verify it while approving your request. If you already sent it on WhatsApp, "
-        "include the reference in your WhatsApp message."
-    )
+    st.link_button("Send my details to the clinic on WhatsApp", _wa_link(admin_message), use_container_width=True)
+    st.markdown("#### Upload receipt of payment")
+    st.caption("Attach the bank transfer receipt here (JPG, PNG, WEBP or PDF). The admin will see it while approving your request.")
     render_registration_receipt_uploader(request_id, full_name)
-
-    if st.button("Register another patient", key=f"{prefix}_new_request"):
+    if st.button("Done", key=f"{prefix}_new_request", use_container_width=True):
         st.session_state.pop(_registration_request_state_key(prefix), None)
         st.rerun()
 
@@ -5706,12 +5773,19 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
             key=f"{prefix}_email",
         )
         doctor_pmdc = ""
+        doctor_specialty = ""
         if is_doctor_signup:
             doctor_pmdc = st.text_input(
                 "PMDC No. *",
                 placeholder="e.g. 12345",
                 help="Your Pakistan Medical and Dental Council registration number.",
                 key=f"{prefix}_pmdc",
+            )
+            doctor_specialty = st.selectbox(
+                "Specialty *",
+                BOOKING_SPECIALTIES,
+                key=f"{prefix}_doctor_specialty",
+                help="This will be shown when patients book a doctor.",
             )
         address = st.text_input(
             "Address / city",
@@ -5787,6 +5861,9 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
     if is_doctor_signup and not normalize_pmdc(doctor_pmdc):
         st.warning("PMDC No. is required for a doctor request.")
         return
+    if is_doctor_signup and not clean_text(doctor_specialty):
+        st.warning("Specialty is required for a doctor request.")
+        return
     if is_doctor_signup and find_user_by_pmdc(normalize_pmdc(doctor_pmdc)):
         st.error("A doctor account already exists for this PMDC No.")
         return
@@ -5824,6 +5901,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
                 "preferred_username": username_clean,
                 "user_type": signup_role,
                 "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
+                "specialty": clean_text(doctor_specialty) if is_doctor_signup else "",
             }
         )
     except Exception as error:
@@ -5848,6 +5926,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "username": username_clean,
         "user_type": signup_role,
         "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
+        "specialty": clean_text(doctor_specialty) if is_doctor_signup else "",
     }
     st.rerun()
 
@@ -6491,6 +6570,7 @@ def _approve_one_registration_request(
             "emergency_contact_phone": clean_text(row.get("emergency_contact_phone")),
             "pmdc_no": pmdc_no if is_doctor else "",
             "clinic_id": DEFAULT_CLINIC_ID,
+            "specialty": clean_text(row.get("specialty")) if is_doctor else "",
         },
     )
     user_id = clean_text(user.get("user_id"))
@@ -9535,6 +9615,12 @@ def general_diagnostics_page() -> None:
     # imported and drawn inside this process because Streamlit Cloud can only
     # run one app. If anything about the embedded app is unavailable, we fall
     # back to the simplified in-process form below.
+    # Prefill from saved medical history before any dashboard is rendered.
+    try:
+        _apply_full_diagnosis_prefill(str(logged_in_patient_identity().get("user_id", "")), force=False)
+    except Exception:
+        pass
+
     if CLOUD_DEPLOY:
         try:
             embedded_dashboard = load_embedded_diagnostics_dashboard()
@@ -9619,6 +9705,11 @@ def general_diagnostics_page() -> None:
 
     with clinical_column:
         st.subheader("📄 Clinical input")
+
+        if st.button("Load my saved medical details", key="gd_load_saved_details", use_container_width=False):
+            _apply_full_diagnosis_prefill(str(identity.get("user_id", "")), force=True)
+            st.rerun()
+        st.caption("This pulls details from your User Dashboard medical history so you do not need to type them again.")
         clinical_case = st.text_area(
             "Clinical case description",
             key="gd_clinical_case",
