@@ -3258,11 +3258,12 @@ def render_receipt_uploader(
 ) -> None:
     """Attach a payment receipt at any time; popup, gate, or booking flow."""
     clean_reference = clean_text(reference)
+    role_label = "Doctor" if current_user_is_doctor() else "Patient"
     user_id = clean_text(known_patient_id) or _current_user_id()
     if not user_id:
         user_id = clean_text(
             st.text_input(
-                "Your Patient ID (needed to attach the receipt)",
+                f"Your {role_label} ID (needed to attach the receipt)",
                 key=f"receipt_pid_{service_key}_{clean_reference}",
             )
         )
@@ -3282,7 +3283,7 @@ def render_receipt_uploader(
     ):
         return
     if not user_id:
-        st.warning("Enter your Patient ID above, then press Upload receipt.")
+        st.warning(f"Enter your {role_label} ID above, then press Upload receipt.")
         return
     try:
         path = save_payment_receipt(user_id, service_key, clean_reference, uploaded)
@@ -5216,11 +5217,11 @@ def breast_cancer_diagnosis_page():
 
     identity = logged_in_patient_identity()
     with st.expander(
-        "Patient / scan details (linked to the logged-in account)"
+        f"{identity['role']} / scan details (linked to the logged-in account)"
     ):
-        st.caption("Patient identity is automatically linked to the currently logged-in account.")
+        st.caption(f"{identity['role']} identity is automatically linked to the currently logged-in account.")
         patient_name = st.text_input(
-            "Patient Name",
+            identity["name_label"],
             value=str(identity["name"]),
             key="bc_patient_name",
             disabled=True,
@@ -9401,7 +9402,18 @@ def logged_in_patient_identity() -> dict[str, object]:
     gender = clean_text(user.get("gender"))
     if gender not in {"Male", "Female", "Other", "Prefer not to say"}:
         gender = "Other"
-    return {"user_id": user_id, "name": name, "age": age, "gender": gender}
+    is_doctor = clean_text(user.get("user_type")).casefold() == "doctor"
+    role = "Doctor" if is_doctor else "Patient"
+    return {
+        "user_id": user_id,
+        "name": name,
+        "age": age,
+        "gender": gender,
+        "is_doctor": is_doctor,
+        "role": role,
+        "id_label": f"{role} ID",
+        "name_label": f"{role} name",
+    }
 
 
 # ---------------------------------------------------------
@@ -9668,16 +9680,16 @@ def general_diagnostics_page() -> None:
     patient_column, clinical_column = st.columns([1, 2])
 
     with patient_column:
-        st.subheader("👤 Patient information")
+        st.subheader(f"👤 {identity['role']} information")
         st.caption("These identity fields are linked to the currently logged-in account.")
         patient_id = st.text_input(
-            "Patient ID",
+            identity["id_label"],
             value=str(identity["user_id"]),
             key="gd_patient_id",
             disabled=True,
         )
         patient_name = st.text_input(
-            "Patient name",
+            identity["name_label"],
             value=str(identity["name"]),
             key="gd_patient_name",
             disabled=True,
