@@ -1,0 +1,1748 @@
+{
+  "Urine C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Creatinine Serum": [
+    "Creatinine",
+    "Estimated GFR using CKD-EPI (PK)"
+  ],
+  "BUN": [
+    "BUN",
+    "Urea Serum"
+  ],
+  "CBC Diff Profile (CS11)": [
+    "WBC Total",
+    "RBC, Total",
+    "Hemoglobin",
+    "HCT",
+    "MCV",
+    "MCH",
+    "MCHC",
+    "Platelet Count",
+    "Neutrophils",
+    "Lymphocytes",
+    "Monocytes",
+    "Eosinophils",
+    "Basophil",
+    "RDW",
+    "MPV"
+  ],
+  "SGPT ( ALT )": [
+    "SGPT (ALT)"
+  ],
+  "Glucose Random": [
+    "Glucose Random"
+  ],
+  "Bicarbonate Serum": [
+    "Bicarbonate Serum"
+  ],
+  "Magnesium": [
+    "Magnesium"
+  ],
+  "HBA1C (HS16)": [
+    "HbA1c"
+  ],
+  "Urine R/E": [
+    "Red Blood Cells",
+    "Epithelial Cells",
+    "Yeast",
+    "Cast",
+    "Crystals",
+    "WBC",
+    "Glucose",
+    "Bilirubin",
+    "Ketone",
+    "Specific Gravity",
+    "Blood",
+    "pH",
+    "Protein",
+    "Urobilinogen",
+    "Nitrite",
+    "Leukocytes-Estrases",
+    "Color",
+    "Appearance",
+    "Bacteria"
+  ],
+  "Cholesterol Serum": [
+    "Cholesterol"
+  ],
+  "LDL": [
+    "Low Density Lipoprotein(LDL)"
+  ],
+  "Hepatitis C Virus Ab (HCV)": [
+    "Patient S/CO",
+    "Hepatitis C Virus Ab"
+  ],
+  "CBC Profile (CS10)": [
+    "RBC, Total",
+    "Hemoglobin",
+    "HCT",
+    "MCV",
+    "MCH",
+    "MCHC",
+    "Platelet Count",
+    "WBC Total",
+    "RDW",
+    "MPV"
+  ],
+  "Potassium Serum": [
+    "Potassium Serum"
+  ],
+  "Estradiol": [
+    "Estradiol"
+  ],
+  "High Vaginal Swab C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Thyroglobulin": [
+    "Thyroglobulin"
+  ],
+  "HDL": [
+    "High Density Lipoprotein(HDL)"
+  ],
+  "Free T4": [
+    "Free-T4"
+  ],
+  "Uric Acid Serum": [
+    "Uric Acid"
+  ],
+  "Glucose Fasting": [
+    "Glucose Fasting"
+  ],
+  "HCV RNA Quantitative": [
+    "HCV RNA",
+    "Qty. of HCV RNA"
+  ],
+  "Albumin": [
+    "Albumin Serum"
+  ],
+  "Alk Phosphatase": [
+    "Alkaline Phosphatase"
+  ],
+  "SGOT ( AST )": [
+    "SGOT(AST)"
+  ],
+  "Phosphorous Serum": [
+    "Phosphorous"
+  ],
+  "Sodium Serum": [
+    "Sodium Serum"
+  ],
+  "Total Bilirubin": [
+    "Total Bilirubin"
+  ],
+  "Chloride Serum": [
+    "Chloride Serum"
+  ],
+  "Vitamin B 12": [
+    "Vitamin B12"
+  ],
+  "HIV (AIDS) Antibody": [
+    "Patient S/CO",
+    "HIV Ag / Ab Combo"
+  ],
+  "Direct Bilirubin": [
+    "Direct Bilirubin"
+  ],
+  "Hepatitis C Virus by PCR.": [
+    "Hepatitis C Virus by PCR."
+  ],
+  "BHCG": [
+    "B-hcG"
+  ],
+  "FSH": [
+    "FSH"
+  ],
+  "Urine Micro Albumin": [
+    "Urine Micro Albumin"
+  ],
+  "Gamma G.T.": [
+    "Gamma G.T."
+  ],
+  "Typhidot": [
+    "Typhidot",
+    "T-IgG",
+    "T-IgM"
+  ],
+  "Alpha F. Protein": [
+    "Alpha Fetoprotein"
+  ],
+  "HCT": [
+    "HCT"
+  ],
+  "Calcium Serum": [
+    "Calcium"
+  ],
+  "LH": [
+    "LH"
+  ],
+  "Type & Screen": [
+    "Type",
+    "Rh(ANTI-D)",
+    "Antibody Screening"
+  ],
+  "Triglycerides Serum": [
+    "Triglycerides"
+  ],
+  "HBs Ag": [
+    "Patient S/CO Value",
+    "HBs Ag"
+  ],
+  "CPK-MB (CKMB)": [
+    "CPKMB (CKMB)"
+  ],
+  "Intact P T H (Parathormon)": [
+    "Intact PTH"
+  ],
+  "Rapid Plasma Reagin (RPR)": [
+    "RPR"
+  ],
+  "Hemoglobin": [
+    "Hemoglobin"
+  ],
+  "TSH": [
+    "TSH"
+  ],
+  "25-Hydroxy Vitamin D": [
+    "25-Hydroxy Vitamin D"
+  ],
+  "HB ELECTROPHORESIS": [
+    "Haemoglobin A2",
+    "Haemoglobin F",
+    "Haemoglobin A"
+  ],
+  "Urine Protein - 24 hrs": [
+    "Protein Urine",
+    "Urine Protein",
+    "24 Hr Urine volume",
+    "24 Hr Urine Protein"
+  ],
+  "Troponin-I": [
+    "Troponin I",
+    "Troponin-I High Sensitivity"
+  ],
+  "T3": [
+    "T3"
+  ],
+  "Ascitic Fluid Routine Analysis": [
+    "Amount",
+    "Color",
+    "Appearance",
+    "Coagulum",
+    "TLC",
+    "RBC'S",
+    "Polymorph",
+    "Lymphocytes",
+    "Protein",
+    "Glucose",
+    "LDH",
+    "pH",
+    "Eosinophil",
+    "Monocyte"
+  ],
+  "Body Fluid Albumin": [
+    "Body fluid Albumin"
+  ],
+  "Arterial Blood Gases": [
+    "Serial Number",
+    "pH",
+    "Pco2",
+    "Po2",
+    "Hco3",
+    "Tco2",
+    "Base Excess",
+    "O2 Sat"
+  ],
+  "Fresh Frozen Plasma": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Reverse Group",
+    "Donor Bag No.",
+    "Issue Date",
+    "Issue Time"
+  ],
+  "Abo Group & Rh": [
+    "ABO Group",
+    "Rh (ANTI D)"
+  ],
+  "C-Reactive Protein(CRP) High Sensitivity": [
+    "CRP-High Sensitivity"
+  ],
+  "RBC, Total": [
+    "RBC Total"
+  ],
+  "MCH": [
+    "MCH"
+  ],
+  "T4": [
+    "T4"
+  ],
+  "Coomb's Test, Indirect": [
+    "Coomb's Indirect"
+  ],
+  "PT ( Prothrombin Time)": [
+    "Prothrombin Time",
+    "INR"
+  ],
+  "Free T3": [
+    "FREE T3"
+  ],
+  "ESR": [
+    "ESR (Westergren)"
+  ],
+  "APTT": [
+    "APTT"
+  ],
+  "WBC, Total": [
+    "WBC Total"
+  ],
+  "Blood C/S (Adult)": [
+    "Culture",
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "nan"
+  ],
+  "Platelet Concentrate": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Donor Bag No.",
+    "Issue Date",
+    "Issue Time"
+  ],
+  "Sputum  C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Hepatitis Delta Antibody": [
+    "Hep. Delta Antibody",
+    "Cut Off Value",
+    "Patient's Rate"
+  ],
+  "HCV Genotype": [
+    "HCV RNA",
+    "HCV Genotype(s)"
+  ],
+  "Glucose P P 2 Hours": [
+    "Glucose P.P 2 Hour"
+  ],
+  "Prolactin": [
+    "Prolactin"
+  ],
+  "Hepatitis A  Virus Ab IgM": [
+    "Patient Index",
+    "Hepatitis A Ab IgM"
+  ],
+  "Blood Crossmatch": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Donor Bag No.",
+    "X-Match"
+  ],
+  "IgE": [
+    "IgE"
+  ],
+  "RF Quantitative": [
+    "RF Quantitative"
+  ],
+  "Cyclosporine": [
+    "Cyclosporine (Whole Blood)",
+    "Time"
+  ],
+  "Platelet Count": [
+    "Platelet Count"
+  ],
+  "MCV": [
+    "MCV"
+  ],
+  "GTT 2 hrs. 75 gm Glucose": [
+    "Fasting",
+    "1 hour",
+    "2 hour",
+    "Fasting glucose"
+  ],
+  "Folic Acid": [
+    "Folic Acid (Serum)"
+  ],
+  "Iron Serum": [
+    "Iron Serum"
+  ],
+  "Blood Ketone": [
+    "Serum Acetone/Ketone",
+    "Blood Ketone\n(Beta-Hydroxybutyrate)"
+  ],
+  "Cortisol": [
+    "Cortisol"
+  ],
+  "Serum Osmolality": [
+    "Serum Osmolality"
+  ],
+  "PSA": [
+    "PSA"
+  ],
+  "Spot Urine Creatinine": [
+    "Spot U. Creatinine"
+  ],
+  "Urine Osmolality": [
+    "Urine Osmolality"
+  ],
+  "Toxo IgM": [
+    "Toxo-IgM"
+  ],
+  "Gram Stain": [
+    "Gram +ve Cocci",
+    "Gram -ve Cocci",
+    "Gram +ve Rods",
+    "Gram -ve Rods",
+    "Pus Cells",
+    "Epithelial Cells",
+    "Yeast Cells",
+    "RBCs",
+    "Source"
+  ],
+  "ANA Group / Autoimmune Liver Profile": [
+    "ANA",
+    "AMA",
+    "ASMA",
+    "GPC",
+    "LKM"
+  ],
+  "Pack Red Cell": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Donor Bag No.",
+    "Saline Phase",
+    "Albumin Phase",
+    "Coombs Phase",
+    "Issue Date",
+    "Issue Time",
+    "X-Match"
+  ],
+  "HB Surface Antibody": [
+    "Patient Value",
+    "HB Surface Antibody"
+  ],
+  "Ionized Calcium": [
+    "Ionized Calcium"
+  ],
+  "MCHC": [
+    "MCHC"
+  ],
+  "Lipase Serum": [
+    "Lipase Serum"
+  ],
+  "Thyroid Antibodies": [
+    "Anti - Thyroglobulin",
+    "Anti - Thyroid Peroxidase"
+  ],
+  "Prograph (Tacrolimus)": [
+    "Prograf(Tacrolimus)"
+  ],
+  "Semen Analysis": [
+    "Collection Time",
+    "Liquification Time",
+    "Quantity",
+    "Color",
+    "Transperancy",
+    "Viscosity",
+    "Total Sperm Count",
+    "Semen RBCs",
+    "Semen WBC",
+    "Active Motile",
+    "Sluggish",
+    "Non motile",
+    "Normal Sperms",
+    "Abnormal Tail",
+    "Abnormal Head",
+    "pH"
+  ],
+  "Rubella IgG": [
+    "Rubella IgG"
+  ],
+  "VANCOMYCIN": [
+    "Vancomycin",
+    "Time"
+  ],
+  "TIBC": [
+    "TIBC"
+  ],
+  "Urine Dipstick Only": [
+    "Color",
+    "Appearance",
+    "Specific Gravity",
+    "pH",
+    "Protein",
+    "Glucose",
+    "Ketone",
+    "Urobilinogen",
+    "Bilirubin",
+    "Nitrite",
+    "Blood",
+    "Leukocytes"
+  ],
+  "U. Cannabinoid": [
+    "Patient Value",
+    "Urine Cannabinoid"
+  ],
+  "Immunoglobulins": [
+    "IgA",
+    "IgG",
+    "IgM"
+  ],
+  "Stool C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "CPK (CK)": [
+    "CPK"
+  ],
+  "Serum Immunofixation": [
+    "Serum Immunofixation"
+  ],
+  "Calcium Urine": [
+    "Calcium Urine",
+    "Total volume 24 Hr",
+    "24 Hr Urine volume",
+    "24 Hr Urine Calcium",
+    "Urine Calcium"
+  ],
+  "Rapid Malaria Test By ICT Method": [
+    "Rapid Malaria Test ICT Method"
+  ],
+  "Anti CCP (Anti Cyc.Citru.Peptide)": [
+    "Anti CCP Antibodies"
+  ],
+  "Amylase Serum": [
+    "Amylase"
+  ],
+  "Malarial Parasite": [
+    "Malarial Parasite"
+  ],
+  "Tissue C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "HepatitisB Core Ab (HBc Ab) (Total)": [
+    "Patient S/CO",
+    "HBc Ab (Total)"
+  ],
+  "CEA": [
+    "Carcinoembryonic Antigen(CEA)"
+  ],
+  "Glucose Challange Test": [
+    "Glucose Challenge Test"
+  ],
+  "Growth Hormone": [
+    "Growth Harmone"
+  ],
+  "Venous Blood Gases": [
+    "Serial Number",
+    "pH",
+    "Pco2",
+    "Po2",
+    "Hco3",
+    "Tco2",
+    "Base Excess",
+    "O2 Sat"
+  ],
+  "Pus Swab C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "C3": [
+    "C3"
+  ],
+  "Creatinine Clearance Urine": [
+    "Creatinine Clearance",
+    "Serum Creatinine",
+    "Urine Creatinine",
+    "Total Volume 24 Hrs",
+    "24 Hrs Urine Volume",
+    "24 Hrs Creatinine Clearance"
+  ],
+  "Toxo-G": [
+    "Toxo-IgG"
+  ],
+  "Ferritin": [
+    "Ferritin"
+  ],
+  "Testosterone": [
+    "Testosterone"
+  ],
+  "CSF C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "BNP(B-type Natriuretic Peptide)": [
+    "BNP (B-Type Natriuretic Peptide)"
+  ],
+  "Hepatitis B Virus DNA Quantitative": [
+    "HBV DNA",
+    "Qty of HBV DNA"
+  ],
+  "LDH": [
+    "L D H"
+  ],
+  "Ammonia": [
+    "Ammonia"
+  ],
+  "AFB Smear - Auramine Staining": [
+    "Acid Fast Bacilli Auramine Staining-AFB",
+    "Source"
+  ],
+  "Dengue Rapid NS1 Ag & Ab Combo Test": [
+    "Dengue IgM",
+    "Dengue IgG",
+    "Dengue NS1 Ag"
+  ],
+  "A.C.T.H (AdrenoCorticoTropic Hormone)": [
+    "ACTH"
+  ],
+  "Hepatitis C Virus RNA Quantitative": [
+    "HCV RNA",
+    "Qty. of HCV RNA"
+  ],
+  "Renin": [
+    "Renin",
+    "Plasma Renin"
+  ],
+  "Lithium": [
+    "Serum Lithium"
+  ],
+  "Renal Stone Analysis": [
+    "Calcium",
+    "Weight",
+    "Shape",
+    "Size",
+    "Color of outer surface",
+    "Color of inner surface",
+    "Oxalate",
+    "Phosphate",
+    "Ammonium",
+    "Magnesium",
+    "Uric Acid",
+    "Cystine",
+    "Carbonate"
+  ],
+  "CMV IgM": [
+    "Value",
+    "CMV-IgM"
+  ],
+  "S.Tricyclic Antidepressants(TCD)": [
+    "Serum Tricyclic Antidepressants",
+    "Patient Value",
+    "Tricyclic Antidepressants"
+  ],
+  "Serum Protein Electrophoresis": [
+    "TOTAL PROTEIN",
+    "ALBUMIN",
+    "ALPHA 1",
+    "ALPHA 2",
+    "BETA",
+    "GAMMA",
+    "A/G RATIO"
+  ],
+  "Antibody Screening": [
+    "Antibody Screening"
+  ],
+  "ASO": [
+    "ASO"
+  ],
+  "H-Pylori (Stool)": [
+    "H-Pylori (Stool)"
+  ],
+  "Fat Globules": [
+    "Fat Globule"
+  ],
+  "AFB C/S": [
+    "Source",
+    "ACID FAST BACILLI (AFB) SMEAR",
+    "Direct Acid Fast Bacilli (AFB) Smear",
+    "Conc. Acid Fast Bacilli (AFB) Smear",
+    "AFB Culture",
+    "nan"
+  ],
+  "Throat Swab C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Insulin": [
+    "Insulin"
+  ],
+  "D-Dimer (HC06)": [
+    "D-Dimer"
+  ],
+  "Haptoglobin": [
+    "Haptoglobin"
+  ],
+  "Calcitonin": [
+    "SERUM CALCITONIN"
+  ],
+  "Copper": [
+    "Serum Copper"
+  ],
+  "PT-INR - (ER)": [
+    "Prothrombin Time",
+    "INR"
+  ],
+  "CA 125": [
+    "CA 125"
+  ],
+  "Coomb's Test, Direct": [
+    "Coomb's Test, Direct"
+  ],
+  "Reticulocyte Count": [
+    "Reticulocyte Count"
+  ],
+  "HERPES-1/2 IgG": [
+    "HSV-1/2 IgG  antibodies",
+    "Index Value"
+  ],
+  "Spot Urine Protein": [
+    "Spot Urine Protein"
+  ],
+  "Pleural Fluid, Routine Analysis": [
+    "Amount",
+    "Color",
+    "Appearance",
+    "Coagulum",
+    "TLC",
+    "RBC'S",
+    "Polymorph",
+    "Lymphocytes",
+    "pH",
+    "Glucose",
+    "Protein",
+    "LDH",
+    "Eosinophil",
+    "Monocyte"
+  ],
+  "Anticardiolipin IgM (CE23)": [
+    "Anti Cardiolipin IgM"
+  ],
+  "Catheter Tip C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Pus C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Total Protein Serum": [
+    "Total Protein Serum"
+  ],
+  "Cryo Precipitates (per bag)": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Donor Bag No.",
+    "Issue Date",
+    "Issue Time"
+  ],
+  "Stool Routine Examination": [
+    "Color",
+    "Consistency",
+    "Gross Blood",
+    "Mucus",
+    "Ova",
+    "Cyst",
+    "Worm",
+    "RBC's",
+    "WBC's"
+  ],
+  "24 Hrs Urine Micro Albumin": [
+    "Urine Micro Albumin",
+    "24 Hrs Urine Volume",
+    "24 Hrs Urine Micro Albumin"
+  ],
+  "CMV DNA by PCR Quantitative": [
+    "CMV DNA",
+    "Qty of CMV DNA"
+  ],
+  "Therapeutic Plasma Pheresis": [
+    "Diagnosis",
+    "Procedure #",
+    "Procedure Started @",
+    "Plasma Removed",
+    "FFP (150 ml)",
+    "N/Saline",
+    "ACD",
+    "Haemaccel",
+    "Albumin",
+    "Others",
+    "Proc.. ended @",
+    "Technologist Name"
+  ],
+  "Aspirate C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Pleural Fluid C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Spot Urine Sodium": [
+    "Spot Urine Sodium"
+  ],
+  "Spot Urine Potassium": [
+    "Spot Urine Potasium"
+  ],
+  "Antitransglutaminase IgA": [
+    "T- Transglutaminase IgA antibody",
+    "Antitransglutaminase IgA."
+  ],
+  "Clostridium difficile (Antigen & Toxin)": [
+    "Clostridium difficile Toxin ( A )",
+    "Clostridium difficile Toxin ( B )",
+    "Clostridium difficile antigen"
+  ],
+  "RBC Folate": [
+    "Red cell Folate"
+  ],
+  "Valproic Acid (Epilim)": [
+    "Time",
+    "Valproic Acid"
+  ],
+  "Occult Blood": [
+    "Stool Occult Blood"
+  ],
+  "Anti Gliadin IgG (CE49)": [
+    "Deamidated Gliadin Peptide \nantibody IgG (DGP IgG)"
+  ],
+  "ANCA-Antineutrophil Cytoplasmic Ab (CE45)": [
+    "c-ANCA",
+    "p-ANCA",
+    "c-ANCA antibody (PR3)",
+    "p-ANCA antibody (MPO)"
+  ],
+  "U. Opiates": [
+    "Patient Value",
+    "U. Opiatas"
+  ],
+  "Anti dsDNA+Anti Histone+Anti Nucleosome": [
+    "Nucleosome antibodies",
+    "dsDNA antibodies",
+    "Histones antibodies"
+  ],
+  "Hepatitis Be Antibody": [
+    "Patient S/CO Value",
+    "Hepatitis Be Ab"
+  ],
+  "U.Cocaine": [
+    "U. Cocaine",
+    "Patient Value"
+  ],
+  "Ceruloplasmin": [
+    "Ceruloplasmin"
+  ],
+  "Potassium - (ER)": [
+    "Potassium"
+  ],
+  "TPHA / SYPHILIS": [
+    "TPHA",
+    "TPHA-Syphilis",
+    "Patient Value"
+  ],
+  "Hepatitis C Virus Genotyping": [
+    "Hepatitis C Virus RNA Genotyping",
+    "HCV Genotyping"
+  ],
+  "Insulin-like growth Factor-1 (IGF-1)": [
+    "IGF-1"
+  ],
+  "Fungus C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "HLA -B27 typing \"FC12\"": [
+    "HLA-B27 Allele by PCR"
+  ],
+  "24 Hour Urinary free Cortisol": [
+    "Urine Cortisol",
+    "24 Hr Urine volume",
+    "24 Hr Urine Cortisol",
+    "Total Volume 24 Hr"
+  ],
+  "AFB Smear": [
+    "Acid Fast Bacilli",
+    "PUS Cells",
+    "RBCs",
+    "Epithelial Cells",
+    "Yeast Cells",
+    "Source"
+  ],
+  "Beta 2 Micro Globulin": [
+    "Beta 2 Microglobulin"
+  ],
+  "Fibrinogen Level": [
+    "Fibrinogen Level"
+  ],
+  "Body Fluid C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Anticardiolipin IgG (CE22)": [
+    "Anti Cardiolipin IgG"
+  ],
+  "ANA Anti nuclear Antibody": [
+    "ANA (Anti Nuclear Antibody)"
+  ],
+  "Progesterone": [
+    "Progesterone"
+  ],
+  "CMV IgG": [
+    "Value",
+    "CMV IgG"
+  ],
+  "G6PD": [
+    "G-6PD"
+  ],
+  "D-Dimer (CR59)": [
+    "D-Dimer"
+  ],
+  "Rubella IgM": [
+    "Rubella-IgM"
+  ],
+  "Urine Pregnancy Test ( hCG )": [
+    "Pregnancy Test"
+  ],
+  "Body Fluid in Culture Bottle": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "ENA Profile (CE24)": [
+    "Anti Sm antibodies",
+    "Anti RNP antibodies",
+    "Anti Sm/RNP antibodies",
+    "Anti SSA (Ro) 60 kD antibodies",
+    "Anti SSb (La) antibodies",
+    "Anti Jo - 1 antibodies",
+    "Anti Scl - 70 antibodies",
+    "Anti PM - Scl 100 antibodies",
+    "Anti Ku antibodies",
+    "Anti CENP - A/B antibodies",
+    "Anti PCNA antibodies",
+    "Anti Mi-2 antibodies"
+  ],
+  "C4": [
+    "C4"
+  ],
+  "Therapeutic Phlebotomy": [
+    "Patient's Hb",
+    "Indication for Procedure",
+    "Volume Drawn",
+    "Blood Bag No",
+    "Date",
+    "Time",
+    "Preprocedure BP",
+    "Postprocedure BP",
+    "Procedural Abnormality"
+  ],
+  "Beta 2 Glycoprotein IgM": [
+    "Beta 2 Glycoprotein IgM"
+  ],
+  "Hepatitis Be Antigen": [
+    "Patient S/CO Value",
+    "Hepatitis Be Antigen"
+  ],
+  "Brucella Antibody": [
+    "Abortus",
+    "Mellitensis"
+  ],
+  "Bladder Urine C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "24 Hours Urinary Oxalate": [
+    "24h Urinary Oxalate",
+    "Total Volume"
+  ],
+  "U. Citric Acid": [
+    "Urine Citric Acid",
+    "Total volume"
+  ],
+  "DHEA-SO4": [
+    "DHEA-SO4"
+  ],
+  "CSF Routine Analysis": [
+    "Glucose",
+    "Protein",
+    "LDH",
+    "Volume",
+    "Color",
+    "Appearance",
+    "Coagulum",
+    "Xanthochromia",
+    "WBCs (Counted on Chamber)",
+    "Neutrophils",
+    "Lymphocytes",
+    "Monocytes",
+    "RBCs (Counted on Chamber)",
+    "Eosinophil"
+  ],
+  "Albumin to Creatinine Ratio (ACR)": [
+    "ACR\n(Spot Urine Albumin/Creatinine\nratio)"
+  ],
+  "Herpes Simplex Virus By PCR": [
+    "HSV DNA",
+    "Comments",
+    "Source"
+  ],
+  "H.Pylori": [
+    "H-Pylori (Stool)",
+    "Index Value"
+  ],
+  "Bleeding Time": [
+    "Bleeding Time"
+  ],
+  "C-Peptide": [
+    "C-Peptide"
+  ],
+  "Antitransglutaminase IgG": [
+    "T- Transglutaminase IgG antibody"
+  ],
+  "Differential Leucocyte Count": [
+    "Neutrophils",
+    "Lymphocytes",
+    "Monocytes",
+    "Eosinophils",
+    "Basophil"
+  ],
+  "MIC-Fluconazole": [
+    "Specimen",
+    "Isolated organism",
+    "Minimal inhibitory concentration (MIC)",
+    "Specimen Taken On",
+    "Interpretation"
+  ],
+  "Lupus Anticogulant": [
+    "Lupus Anticoagulant",
+    "LA1/LA2 Ratio"
+  ],
+  "IgA": [
+    "IgA"
+  ],
+  "IgM": [
+    "IgM"
+  ],
+  "Hepatitis B Viurs by PCR": [
+    "HBV DNA Qualitative"
+  ],
+  "Hepatitis E Virus Ab (HEV)": [
+    "HEV IgMAb",
+    "Patient,s Rate",
+    "Cut Off Rate"
+  ],
+  "Leucocytes Depleted Blood Bag": [
+    "Patient Blood Group",
+    "Rh (ANTI D)",
+    "Donor Blood Group",
+    "Donor Bag No.",
+    "Issue Date",
+    "Issue Time"
+  ],
+  "Single Donor Platelet Pheresis": [
+    "Donor Name",
+    "Age",
+    "Height",
+    "Weight",
+    "Platelets Count",
+    "Procedure started at:",
+    "Procedure ended at:",
+    "Quantity Collected",
+    "Technologist Name",
+    "Blood Screening(HBs Ag)",
+    "Blood Screening(HCV Ab)",
+    "Blood Screening(HIV Ab)",
+    "Blood Screening(HB Core Total)",
+    "Blood Group",
+    "Yield of Platelets Conc"
+  ],
+  "NMDA Receptor Ab IgG By Serum": [
+    "Anti NMDA",
+    "Anti GM1",
+    "Anti GM2",
+    "Anti GM3",
+    "Anti GD/a",
+    "Anti GD/b",
+    "Anti GT/b",
+    "Anti GQ1/b"
+  ],
+  "Blood C/S (Peads)": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Alkaline Phosphatase Fractionation": [
+    "Alkaline Phosphatase (A.Pase)",
+    "A.Pase after heat inactivation",
+    "% Inhibition Of A.Pase"
+  ],
+  "Bronchial wash C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "17 OH Progesterone": [
+    "OH Progesterone"
+  ],
+  "Anti GAD Antibodies": [
+    "Anti GAD antibodies"
+  ],
+  "Infectious Mononucleosis (monospot)": [
+    "Infectious Mononucleosis (Monospot)"
+  ],
+  "Vanillyl Mandelic Acid (VMA)": [
+    "VMA",
+    "Total Volume"
+  ],
+  "Globulin": [
+    "Globulin"
+  ],
+  "Spot Urine Calcium": [
+    "Spot Urine Calcium"
+  ],
+  "B12 Folate": [
+    "Vitamin B12",
+    "Folic Acid (Serum)"
+  ],
+  "Semen C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "HCV by PCR (RNA)": [
+    "HCV (RNA) By PCR"
+  ],
+  "CA 19-9": [
+    "CA 19-9"
+  ],
+  "Alpha 1 Antitrypsin": [
+    "Antitrypsin"
+  ],
+  "Lactic Acid Plasma": [
+    "Plasma Lactic Acid"
+  ],
+  "IgG": [
+    "IgG"
+  ],
+  "Tracheal C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Dengue IgM by Elisa (MS50)": [
+    "Dengue Virus IgM",
+    "Patient's Value"
+  ],
+  "GTT 3 hrs. 100 gm Glucose": [
+    "Fasting",
+    "1 hour",
+    "2 hour",
+    "3 hour",
+    "Fasting glucose"
+  ],
+  "Bone Marrow Procedure": [
+    "BM procedure done by",
+    "BM procedure assisted by",
+    "No/Quality of slides Prep.",
+    "nan",
+    "Nature of Histo samples",
+    "Histo samples recevied by",
+    "Leshmans done by/Quality",
+    "Iron done by/Quality",
+    "Case putup on"
+  ],
+  "Peritonial Fluid C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Uric Acid Urine": [
+    "Uric Acid Urine",
+    "Total volume 24 Hr",
+    "24 Hr Urine volume",
+    "24 Hr Urine Uric Acid",
+    "Urine Uric Acid"
+  ],
+  "Carbamazepine (Tegretol)": [
+    "Carbamazepine (Tegretol)"
+  ],
+  "Fluids, other  Routine Analysis": [
+    "Amount",
+    "Color",
+    "Appearance",
+    "Coagulum",
+    "TLC",
+    "RBC'S",
+    "Polymorph",
+    "Lymphocytes",
+    "pH",
+    "Glucose",
+    "Protein",
+    "LDH"
+  ],
+  "Helicobacter": [
+    "Helicobacter Pylori (IgG antibody)",
+    "Index Value"
+  ],
+  "Spot Urine Chloride": [
+    "Spot Urine Chloride"
+  ],
+  "Protein C": [
+    "Protein-C"
+  ],
+  "Aldosterone": [
+    "Plasma Aldosterone"
+  ],
+  "Stool Cryptosporidium": [
+    "Stool Cryptosporidium"
+  ],
+  "Homocysteine (Fasting)": [
+    "Serum Homocysteine Fasting"
+  ],
+  "Anti  Mullerian Hormone": [
+    "Anti  Mullerian Hormone"
+  ],
+  "I.U.C.D C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Blood Screening": [
+    "HBs Ag",
+    "Patient S/CO Value",
+    "HIV Ab",
+    "HCV Ab",
+    "HBc Ab (Total)"
+  ],
+  "Aldolase": [
+    "ALDOLASE"
+  ],
+  "U.Benzodiazepine": [
+    "Patient Value",
+    "U. Benzodiazepine"
+  ],
+  "Anti Gastric Parietal Cell AB": [
+    "Anti Gastric Parietal Cell Ab"
+  ],
+  "Anti Islet Cell Antibodies/GAD Antibodies": [
+    "Anti Islet Cell antibodies",
+    "Anti GAD antibodies"
+  ],
+  "Digoxin Level (Lenoxin)": [
+    "Digoxin (Lanoxin)"
+  ],
+  "Intrinsic Factor Ab IgG": [
+    "Intrinsic Factor Ab IgG"
+  ],
+  "Nasal Swab C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture",
+    "nan"
+  ],
+  "Calprotectin": [
+    "Calprotectin"
+  ],
+  "Glucose - POCT": [
+    "POCT Glucose"
+  ],
+  "Serum Free Light Chain (Kappa + Lambda)": [
+    "Free kappa",
+    "Free lambda",
+    "Kappa / lambda ratio:"
+  ],
+  "Phenytoin (Dilantin)": [
+    "Time",
+    "Phenytoin"
+  ],
+  "Anti TSH Receptor Ab": [
+    "Anti TSH Receptor antibodies (TRAb) IgG"
+  ],
+  "Creatinine Urine": [
+    "Creatinine Urine",
+    "24 Hr Creatinine Urine volume",
+    "24 Hr Creatinine Urine"
+  ],
+  "Protein S (CE31)": [
+    "Protein-S"
+  ],
+  "Factor II & V Mutation": [
+    "Factot II",
+    "Factot V"
+  ],
+  "GBS (Group B. Streptococcus)": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Phosphorous Urine": [
+    "Urine Phosphorus",
+    "24 Hr Urine volume",
+    "24 Hr Urine Phosphorus"
+  ],
+  "Blood Gases, Lactate & BUN - POCT": [
+    "pH",
+    "PCO2",
+    "PO2",
+    "(c)HCO3",
+    "Base Excess",
+    "O2 Sat",
+    "Sodium",
+    "Potassium",
+    "Lactate",
+    "Glucose",
+    "BUN"
+  ],
+  "MTB DNA by PCR (GenXpert) (MS44)": [
+    "Specimen Source",
+    "MTB DNA",
+    "Rifampicin Resistant"
+  ],
+  "PLATELET RICH PLASMA (PRP)": [
+    "No of Tubs",
+    "Prepared By",
+    "Handed Over To"
+  ],
+  "Extended Auto immune Liver Profile": [
+    "Anti AMA-M2 antibodies",
+    "Anti M2-3E antibodies.",
+    "Anti Sp100 antibodies.",
+    "Anti PML antibodies.",
+    "Anti gp210 antibodies.",
+    "Anti LKM-1 antibodies.",
+    "Anti LC-1 antibodies.",
+    "Anti SLA/LP antibodies.",
+    "Anti Ro-52 antibodies."
+  ],
+  "Blood Gases - POCT": [
+    "pH",
+    "PCO2",
+    "PO2",
+    "(c)HCO3",
+    "TCO2",
+    "Base Excess",
+    "O2 Sat",
+    "Sodium",
+    "Potassium"
+  ],
+  "DENGUE NS1 SEROLOGY BY ELISA": [
+    "Dengue Virus NS1 Antigen"
+  ],
+  "Widal Test": [
+    "Widal TO",
+    "TH",
+    "AO",
+    "BO"
+  ],
+  "Methotrexate": [
+    "Methotrexate",
+    "Infusion Stoppage Time"
+  ],
+  "Inhalation Specific Allergen IgE": [
+    "Grass mix Early",
+    "Grass mix Late",
+    "Grass pollen mix",
+    "Cultivated rye",
+    "Tree mix Early",
+    "Tree mix Late",
+    "Olive tree",
+    "Mulberry tree",
+    "Flower mix",
+    "Weed mix 1",
+    "Weed mix 3",
+    "Dermatophagoides pter",
+    "Dermatophagoides farinae",
+    "Coackroach Germen",
+    "Feather mix",
+    "Cage bird mix 2",
+    "Cat",
+    "Dog",
+    "Horse",
+    "Cow",
+    "Goat",
+    "Sheep",
+    "Hamster",
+    "Exotic mould mix 1",
+    "Exotic mould mix 2",
+    "Penicillium notatum",
+    "Cladosporium herbarum",
+    "Aspergillus fumigatus",
+    "Alternaria alternate"
+  ],
+  "Androstenedione": [
+    "Serum Androstenodione"
+  ],
+  "Nail Fungus C/S": [
+    "Gram Stain",
+    "Source",
+    "PUS Cells",
+    "RBC",
+    "Squamous Epithelial Cells",
+    "Yeast",
+    "Gram Positive Cocci",
+    "Gram Negative Cocci",
+    "Gram Positive Bacilli",
+    "Gram Negative Bacilli",
+    "Other",
+    "Culture"
+  ],
+  "Bone Marrow Transplant (Stemcell Separation)": [
+    "Diagnosis",
+    "Auto/Allogenic",
+    "Donor Name",
+    "Recepient Name",
+    "Procedure #",
+    "Pre Procedure TLC",
+    "Pre Procedure CD34",
+    "Pre Procedure HPC",
+    "Procedure Started @",
+    "Post Procedure TLC",
+    "Post Procedure CD34",
+    "Post Procedure HPC",
+    "Procedure Ended @",
+    "N/Saline",
+    "ACD",
+    "Total Volume",
+    "Abnormility",
+    "Tech in Harvesting"
+  ],
+  "Sickle Test (Reduction Method)": [
+    "Sickle Test"
+  ],
+  "Anti Insulin Ab": [
+    "Anti Insulin antibodies"
+  ],
+  "Urine Dipstick - POCT": [
+    "Specific Gravity",
+    "pH",
+    "Protein",
+    "Glucose",
+    "Ketone",
+    "Urobilinogen",
+    "Bilirubin",
+    "Nitrite",
+    "Blood",
+    "Leukocytes"
+  ],
+  "Urine pH": [
+    "Urine pH"
+  ],
+  "Tissue Typing Total HLA": [
+    "A*",
+    "B*",
+    "C*",
+    "DR B1*",
+    "DR B3*",
+    "DR B4*",
+    "DR B5*",
+    "DQ B1*"
+  ],
+  "Procalcitonin": [
+    "Procalcitonin"
+  ],
+  "Angiotensin Convert. Enzym (ACE)": [
+    "ACE"
+  ],
+  "Anti Neuronal Profile": [
+    "Anti Amphiphysin antibodies.",
+    "Anti CV2 antibodies.",
+    "Anti PNMA 2 antibodies:",
+    "Anti Ri/ ANNA-2 antibodies.",
+    "Anti yo/ PCA-1 antibodies.",
+    "Anti Hu/ ANNA-1 antibodies.",
+    "Anti recoverin antibodies.",
+    "Anti SOX 1 antibodies.",
+    "Anti Titin antibodies."
+  ],
+  "Influenza A & Influenza B viruses": [
+    "Influenza A",
+    "B viruses"
+  ],
+  "U.Methamphetamine (MET)": [
+    "Patient Value",
+    "Methamphetamine"
+  ],
+  "U.Barbiturates": [
+    "Patient Value",
+    "U.Barbiturates"
+  ],
+  "Varicella Zoster Antibody IgG": [
+    "Varicella Zoster  (IgG antibody)",
+    "Patient Value"
+  ],
+  "Aldosterone Renin Ratio": [
+    "Plasma Aldosterone",
+    "Plasma Renin",
+    "Aldosterone/Renin Ratio (ARR)"
+  ],
+  "U.Amphetamine": [
+    "Patient Value",
+    "U. Amphetamines"
+  ],
+  "Flu A, Flu B & 2009 H1N1 By PCR (GeneXpert)": [
+    "FLU A",
+    "FLU B",
+    "H1N1(2009)"
+  ],
+  "Urine Immunofixation": [
+    "Urine Immunofixation"
+  ]
+}

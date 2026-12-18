@@ -47,6 +47,63 @@ from breast_cancer import BreastCancerClassifier
 
 CLINICAL_NOTE_MODEL_PATH = BASE_DIR / "clinical_note_model.joblib"
 
+REFERENCE_DATA_DIR = BASE_DIR / "reference_data"
+ALLERGIES_REFERENCE_PATH = REFERENCE_DATA_DIR / "allergies.json"
+MEDICATIONS_REFERENCE_PATH = REFERENCE_DATA_DIR / "medications.json"
+LAB_TESTS_REFERENCE_PATH = REFERENCE_DATA_DIR / "lab_tests.json"
+
+
+@st.cache_data(show_spinner=False)
+def load_allergy_reference_options():
+    if not ALLERGIES_REFERENCE_PATH.exists():
+        return []
+    try:
+        import json
+        data = json.loads(ALLERGIES_REFERENCE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [str(x).strip() for x in data if str(x).strip()]
+    except Exception:
+        return []
+    return []
+
+
+@st.cache_data(show_spinner=False)
+def load_medication_reference_options():
+    if not MEDICATIONS_REFERENCE_PATH.exists():
+        return []
+    try:
+        import json
+        data = json.loads(MEDICATIONS_REFERENCE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [str(x).strip() for x in data if str(x).strip()]
+    except Exception:
+        return []
+    return []
+
+
+@st.cache_data(show_spinner=False)
+def load_lab_test_reference_map():
+    if not LAB_TESTS_REFERENCE_PATH.exists():
+        return {}
+    try:
+        import json
+        data = json.loads(LAB_TESTS_REFERENCE_PATH.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            cleaned = {}
+            for exam, tests in data.items():
+                exam_name = str(exam).strip()
+                if not exam_name:
+                    continue
+                if isinstance(tests, list):
+                    cleaned[exam_name] = [str(t).strip() for t in tests if str(t).strip()]
+                else:
+                    cleaned[exam_name] = []
+            return cleaned
+    except Exception:
+        return {}
+    return {}
+
+
 # Breast cancer ultrasound classifier (MobileNetV2 / BUSI), trained
 # separately by train_model.py.
 BREAST_CANCER_MODEL_PATH = BASE_DIR / "model" / "breast_cancer_model.keras"
@@ -422,6 +479,27 @@ def init_diagnostics_session_state():
     if "current_medications" not in st.session_state:
         st.session_state.current_medications = ""
 
+    if "selected_known_allergies" not in st.session_state:
+        st.session_state.selected_known_allergies = []
+
+    if "selected_current_medications" not in st.session_state:
+        st.session_state.selected_current_medications = []
+
+    if "other_allergy_text" not in st.session_state:
+        st.session_state.other_allergy_text = ""
+
+    if "other_medication_text" not in st.session_state:
+        st.session_state.other_medication_text = ""
+
+    if "selected_lab_exam" not in st.session_state:
+        st.session_state.selected_lab_exam = ""
+
+    if "selected_lab_tests" not in st.session_state:
+        st.session_state.selected_lab_tests = []
+
+    if "lab_test_results" not in st.session_state:
+        st.session_state.lab_test_results = {}
+
     if "family_history" not in st.session_state:
         st.session_state.family_history = ""
 
@@ -758,6 +836,19 @@ def build_integrated_clinical_summary_and_notes():
     documents = get_effective_document_findings()
     images = get_effective_image_findings()
 
+    # Structured selections (from reference lists) for better diagnostic context.
+    allergies = (st.session_state.get("known_allergies") or "").strip()
+    medications = (st.session_state.get("current_medications") or "").strip()
+    structured_lab_lines = []
+    for exam, tests in (st.session_state.get("lab_test_results") or {}).items():
+        if not isinstance(tests, dict):
+            continue
+        for tname, val in tests.items():
+            v = str(val or "").strip()
+            if v:
+                structured_lab_lines.append(f"{exam} | {tname}: {v}")
+    structured_labs = "; ".join(structured_lab_lines[:20])
+
     source_sections = []
     if complaint:
         source_sections.append(f"Chief Complaint: {complaint}")
@@ -767,6 +858,12 @@ def build_integrated_clinical_summary_and_notes():
         source_sections.append(f"Symptoms: {symptoms}")
     if vitals:
         source_sections.append(f"Vitals: {vitals}")
+    if allergies:
+        source_sections.append(f"Known Allergies: {allergies}")
+    if medications:
+        source_sections.append(f"Current Medications: {medications}")
+    if structured_labs:
+        source_sections.append(f"Structured Lab/Test Results: {structured_labs}")
     if images:
         source_sections.append(f"Imaging Findings: {images}")
     if documents:
@@ -798,6 +895,18 @@ def build_integrated_clinical_summary_and_notes():
     if vitals:
         note_parts.append(
             f"Current recorded vital signs are: {vitals}"
+        )
+    if allergies:
+        note_parts.append(
+            f"Known allergies reported/selected: {allergies}."
+        )
+    if medications:
+        note_parts.append(
+            f"Current medications reported/selected: {medications}."
+        )
+    if structured_labs:
+        note_parts.append(
+            f"Structured lab/test results entered: {structured_labs}."
         )
     if images:
         note_parts.append(
@@ -1174,6 +1283,17 @@ def reset_session_defaults():
         "known_allergies_input": "",
         "current_medications": "",
         "current_medications_input": "",
+        "selected_known_allergies": [],
+        "selected_current_medications": [],
+        "other_allergy_text": "",
+        "other_allergy_text_input": "",
+        "other_medication_text": "",
+        "other_medication_text_input": "",
+        "selected_lab_exam": "",
+        "selected_lab_exam_input": "",
+        "selected_lab_tests": [],
+        "selected_lab_tests_input": [],
+        "lab_test_results": {},
         "family_history": "",
         "family_history_input": "",
         "immunization_history": "",
@@ -3672,27 +3792,81 @@ def main():
 
         mh_row2_col1, mh_row2_col2 = st.columns(2)
 
+        allergy_options = load_allergy_reference_options()
+        medication_options = load_medication_reference_options()
+
+        def _merge_selection(existing_text, selected_items, other_text=""):
+            parts = []
+            seen = set()
+            for raw in [*(selected_items or []), other_text or ""]:
+                for item in str(raw).replace(";", ",").split(","):
+                    name = item.strip()
+                    if not name:
+                        continue
+                    k = name.lower()
+                    if k in seen:
+                        continue
+                    seen.add(k)
+                    parts.append(name)
+            # Preserve any existing free-text entries not represented above.
+            for item in str(existing_text or "").replace(";", ",").split(","):
+                name = item.strip()
+                if not name:
+                    continue
+                k = name.lower()
+                if k in seen:
+                    continue
+                seen.add(k)
+                parts.append(name)
+            return ", ".join(parts)
+
         with mh_row2_col1:
-            known_allergies = st.text_area(
-                "⚠️ Known Allergies",
-                value=st.session_state.known_allergies,
-                key="known_allergies_input",
-                height=110,
-                placeholder="e.g. Penicillin, Peanuts, Dust",
-                help="Drug, food, or environmental allergies."
+            selected_known_allergies = st.multiselect(
+                "⚠️ Known Allergies (select)",
+                options=allergy_options,
+                default=[x for x in st.session_state.get("selected_known_allergies", []) if x in allergy_options],
+                key="selected_known_allergies_input",
+                help="Choose from the allergies list. You can select more than one.",
+                placeholder="Select allergies",
             )
+            st.session_state.selected_known_allergies = selected_known_allergies
+            other_allergy_text = st.text_input(
+                "Other allergy (if not in list)",
+                value=st.session_state.get("other_allergy_text", ""),
+                key="other_allergy_text_input",
+                placeholder="Type any other allergy",
+            )
+            st.session_state.other_allergy_text = other_allergy_text
+            known_allergies = _merge_selection("", selected_known_allergies, other_allergy_text)
+            # If user had old free-text only and no selection yet, keep it visible/editable.
+            if not known_allergies and st.session_state.get("known_allergies"):
+                known_allergies = st.session_state.get("known_allergies", "")
             st.session_state.known_allergies = known_allergies
+            st.caption("Saved value: " + (known_allergies or "None selected"))
 
         with mh_row2_col2:
-            current_medications = st.text_area(
-                "💊 Current Medications",
-                value=st.session_state.current_medications,
-                key="current_medications_input",
-                height=110,
-                placeholder="e.g. Panadol 500mg, twice daily",
-                help="Medications the patient is currently taking, with dosage if known."
+            med_defaults = [x for x in st.session_state.get("selected_current_medications", []) if x in medication_options]
+            selected_current_medications = st.multiselect(
+                "💊 Current Medications (select)",
+                options=medication_options,
+                default=med_defaults,
+                key="selected_current_medications_input",
+                help="Select medicines from the list (type to search).",
+                placeholder="Select medicines",
             )
+            st.session_state.selected_current_medications = selected_current_medications
+            other_medication_text = st.text_input(
+                "Other medication (if not in list)",
+                value=st.session_state.get("other_medication_text", ""),
+                key="other_medication_text_input",
+                placeholder="Type medicine name / dose if not listed",
+            )
+            st.session_state.other_medication_text = other_medication_text
+            current_medications = _merge_selection("", selected_current_medications, other_medication_text)
+            if not current_medications and st.session_state.get("current_medications"):
+                current_medications = st.session_state.get("current_medications", "")
             st.session_state.current_medications = current_medications
+            st.caption("Saved value: " + (current_medications[:180] + ("..." if len(current_medications) > 180 else "") if current_medications else "None selected"))
 
         mh_row3_col1, mh_row3_col2 = st.columns(2)
 
@@ -4104,12 +4278,96 @@ def main():
                 elif save_msg and save_msg != "File already exists":
                     st.error(f"Failed to save {doc_file.name}: {save_msg}")
 
+        st.markdown("#### Lab Test Results (structured)")
+        st.caption("Select an exam and test from the list, enter the result, then add it. This makes the diagnostic report more specific.")
+
+        lab_test_map = load_lab_test_reference_map()
+        exam_options = [""] + sorted(lab_test_map.keys())
+        current_exam = st.session_state.get("selected_lab_exam", "")
+        if current_exam not in exam_options:
+            current_exam = ""
+        selected_lab_exam = st.selectbox(
+            "Exam / Panel",
+            options=exam_options,
+            index=exam_options.index(current_exam),
+            key="selected_lab_exam_input",
+            help="Example: CBC, Creatinine Serum, Urine C/S.",
+        )
+        st.session_state.selected_lab_exam = selected_lab_exam
+
+        test_options = lab_test_map.get(selected_lab_exam, []) if selected_lab_exam else []
+        selected_lab_tests = st.multiselect(
+            "Tests (from selected exam)",
+            options=test_options,
+            default=[t for t in st.session_state.get("selected_lab_tests", []) if t in test_options],
+            key="selected_lab_tests_input",
+            help="Pick one or more tests from the selected exam.",
+            placeholder="Select tests",
+        )
+        st.session_state.selected_lab_tests = selected_lab_tests
+
+        if selected_lab_exam and selected_lab_tests:
+            st.markdown("Enter result values:")
+            for test_name in selected_lab_tests:
+                result_key = f"labres__{selected_lab_exam}__{test_name}"
+                prev = st.session_state.get("lab_test_results", {}).get(selected_lab_exam, {}).get(test_name, "")
+                cols = st.columns([2, 2, 1])
+                cols[0].markdown(f"**{test_name}**")
+                val = cols[1].text_input(
+                    f"Result for {test_name}",
+                    value=prev,
+                    key=result_key,
+                    label_visibility="collapsed",
+                    placeholder="e.g. 13.5, Positive, 120/80",
+                )
+                # store
+                st.session_state.lab_test_results.setdefault(selected_lab_exam, {})[test_name] = val
+                if cols[2].button("Clear", key=f"clear_{result_key}"):
+                    st.session_state.lab_test_results.setdefault(selected_lab_exam, {})[test_name] = ""
+                    st.rerun()
+
+            def _append_structured_lab_results():
+                lines = []
+                exam = st.session_state.get("selected_lab_exam", "")
+                selected = st.session_state.get("selected_lab_tests", [])
+                results = st.session_state.get("lab_test_results", {}).get(exam, {})
+                for tname in selected:
+                    value = str(results.get(tname, "")).strip()
+                    if value:
+                        lines.append(f"- {exam} | {tname}: {value}")
+                if not lines:
+                    st.warning("Enter at least one test result value before adding.")
+                    return
+                block = "\n".join(lines)
+                existing = st.session_state.get("medical_analysis_document_findings_input", "") or ""
+                marker = f"Structured Lab Results ({exam})"
+                addition = f"\n\n--- {marker} ---\n{block}"
+                if block in existing:
+                    st.info("These test results are already added.")
+                    return
+                st.session_state.medical_analysis_document_findings_input = (existing + addition).strip()
+                st.session_state.document_findings = st.session_state.medical_analysis_document_findings_input
+                # Also expose structured values as lab_data for report generation.
+                lab_blocks = []
+                all_results = st.session_state.get("lab_test_results", {})
+                for ex_name, tests_map in all_results.items():
+                    if not isinstance(tests_map, dict):
+                        continue
+                    for tname, tval in tests_map.items():
+                        tv = str(tval or "").strip()
+                        if tv:
+                            lab_blocks.append(f"{ex_name} | {tname}: {tv}")
+                st.session_state.lab_data = "\n".join(lab_blocks)
+                st.success("Lab test results added to clinical findings.")
+
+            st.button("➕ Add selected test results to findings", key="add_structured_lab_results_btn", on_click=_append_structured_lab_results)
+
         documents_text = st.text_area(
             "Laboratory Results / Clinical Document Findings",
             value=get_effective_document_findings(),
             height=170,
             key="medical_analysis_document_findings_input",
-            help="Enter laboratory results manually or review text extracted from uploaded reports."
+            help="Enter laboratory results manually, add structured test results above, or review text extracted from uploaded reports."
         )
         st.session_state.document_findings = documents_text
 

@@ -10,7 +10,7 @@ import threading
 import subprocess
 import socket
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -95,6 +95,11 @@ else:
 MEDICAL_HISTORY_DATA_DIR.mkdir(parents=True, exist_ok=True)
 MEDICAL_HISTORY_FILE = MEDICAL_HISTORY_DATA_DIR / "medical_history_data.json"
 MEDICAL_HISTORY_LOCK = threading.Lock()
+
+LIFE_STAGE_DATA_DIR = MEDICAL_HISTORY_DATA_DIR / "life_stage_data"
+LIFE_STAGE_FILE = LIFE_STAGE_DATA_DIR / "life_stage_data.json"
+LIFE_STAGE_LOCK = threading.Lock()
+
 DIAGNOSTIC_REPORTS_FILE = BASE_DIR / "diagnostic_reports_data.json"
 
 DEFAULT_MALE_PROFILE_FILE = BASE_DIR / "assets" / "default-profile-male.png"
@@ -4749,6 +4754,479 @@ def save_medical_history(user_id: str, history: dict) -> None:
         temporary_file.replace(MEDICAL_HISTORY_FILE)
 
 
+
+
+# ---------------------------------------------------------------------------
+# Family & Life-Stage Health (saved locally per user, no background worker)
+# ---------------------------------------------------------------------------
+
+def _life_stage_defaults() -> dict:
+    return {
+        "profile_type": "Myself (Adult)",
+        "womens_health": {"cycles": [], "pregnancy": {}, "postnatal": []},
+        "child_health": {"profiles": []},
+        "youth_health": {"checkins": []},
+        "geriatric_care": {"conditions": "", "medications": "", "caregiver_name": "", "caregiver_contact": "", "logs": [], "functional": []},
+        "updated_at": "",
+    }
+
+
+def _read_life_stage_records_unlocked() -> dict:
+    LIFE_STAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not LIFE_STAGE_FILE.is_file():
+        return {}
+    try:
+        records = json.loads(LIFE_STAGE_FILE.read_text(encoding="utf-8"))
+        return records if isinstance(records, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def load_life_stage_data(user_id: str) -> dict:
+    data = _life_stage_defaults()
+    patient_key = clean_text(user_id)
+    if not patient_key:
+        return data
+    with LIFE_STAGE_LOCK:
+        records = _read_life_stage_records_unlocked()
+        saved = records.get(patient_key, {})
+    if isinstance(saved, dict):
+        for k in data:
+            if k in saved and saved[k] is not None:
+                data[k] = saved[k]
+    # ensure nested shapes
+    data.setdefault("womens_health", {}).setdefault("cycles", [])
+    data["womens_health"].setdefault("pregnancy", {})
+    data["womens_health"].setdefault("postnatal", [])
+    data.setdefault("child_health", {}).setdefault("profiles", [])
+    data.setdefault("youth_health", {}).setdefault("checkins", [])
+    data.setdefault("geriatric_care", {}).setdefault("logs", [])
+    data["geriatric_care"].setdefault("functional", [])
+    return data
+
+
+def save_life_stage_data(user_id: str, data: dict) -> None:
+    patient_key = clean_text(user_id)
+    if not patient_key:
+        raise ValueError("A valid signed-in user ID is required.")
+    payload = dict(data or {})
+    payload["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with LIFE_STAGE_LOCK:
+        records = _read_life_stage_records_unlocked()
+        records[patient_key] = payload
+        LIFE_STAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = LIFE_STAGE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(LIFE_STAGE_FILE)
+
+
+def _ls_age_days(dob_str: str):
+    try:
+        dob = datetime.strptime(clean_text(dob_str), "%Y-%m-%d").date()
+    except Exception:
+        return None
+    return (datetime.now().date() - dob).days
+
+
+def _ls_child_age_label(dob_str: str) -> str:
+    days = _ls_age_days(dob_str)
+    if days is None:
+        return "DOB not set"
+    if days < 0:
+        return "DOB is in future"
+    months = days // 30
+    years = days // 365
+    if years >= 2:
+        return f"{years}y { (days % 365)//30 }m"
+    if months >= 1:
+        return f"{months} months ({days} days)"
+    return f"{days} days"
+
+
+def _pakistan_epi_schedule():
+    # Reference: Pakistan EPI (common schedule). Keep editable/confirmable by clinic.
+    return [
+        {"vaccine": "BCG", "due_days": 0, "note": "At birth (as soon as possible)"},
+        {"vaccine": "OPV-0", "due_days": 0, "note": "At birth"},
+        {"vaccine": "Hepatitis B (Birth dose)", "due_days": 0, "note": "At birth"},
+        {"vaccine": "OPV-1 + Pentavalent-1 + PCV-1 + Rotavirus-1", "due_days": 42, "note": "6 weeks"},
+        {"vaccine": "OPV-2 + Pentavalent-2 + PCV-2 + Rotavirus-2", "due_days": 70, "note": "10 weeks"},
+        {"vaccine": "OPV-3 + Pentavalent-3 + PCV-3", "due_days": 98, "note": "14 weeks"},
+        {"vaccine": "IPV", "due_days": 98, "note": "14 weeks"},
+        {"vaccine": "Measles-1 (MR-1)", "due_days": 270, "note": "9 months"},
+        {"vaccine": "Typhoid Conjugate Vaccine (TCV)", "due_days": 270, "note": "9 months"},
+        {"vaccine": "Measles-2 (MR-2)", "due_days": 450, "note": "15 months"},
+    ]
+
+
+def _life_stage_next_items(data: dict) -> list[str]:
+    items = []
+    # Women
+    cycles = ((data.get("womens_health") or {}).get("cycles") or [])
+    if cycles:
+        last = cycles[-1]
+        try:
+            last_start = datetime.strptime(clean_text(last.get("start_date")), "%Y-%m-%d").date()
+            cycle_len = int(float(last.get("cycle_length_days") or 28))
+            nxt = last_start + timedelta(days=max(20, min(45, cycle_len)))
+            items.append(f"Women’s health: next period estimate {nxt.isoformat()}.")
+        except Exception:
+            pass
+    preg = ((data.get("womens_health") or {}).get("pregnancy") or {})
+    edd = clean_text(preg.get("edd"))
+    if edd:
+        items.append(f"Pregnancy: expected delivery date (EDD) {edd}.")
+    # Child vaccines
+    for child in ((data.get("child_health") or {}).get("profiles") or []):
+        dob = clean_text(child.get("dob"))
+        days = _ls_age_days(dob)
+        if days is None:
+            continue
+        given = {clean_text(v.get("vaccine")).lower() for v in (child.get("vaccines") or []) if clean_text(v.get("date_given"))}
+        for row in _pakistan_epi_schedule():
+            if row["vaccine"].lower() in given:
+                continue
+            if days >= row["due_days"] - 7:
+                due_on = (datetime.strptime(dob, "%Y-%m-%d").date() + timedelta(days=row["due_days"])).isoformat()
+                items.append(f"Child ({clean_text(child.get('name')) or 'Child'}): {row['vaccine']} due around {due_on}.")
+                break
+    # Youth
+    checkins = ((data.get("youth_health") or {}).get("checkins") or [])
+    if checkins:
+        try:
+            last_d = datetime.strptime(clean_text(checkins[-1].get("date")), "%Y-%m-%d").date()
+            if (datetime.now().date() - last_d).days >= 7:
+                items.append("Youth well-being: weekly check-in is due.")
+        except Exception:
+            pass
+    # Geriatric
+    logs = ((data.get("geriatric_care") or {}).get("logs") or [])
+    if logs:
+        last = logs[-1]
+        try:
+            sys = float(last.get("bp_sys") or 0); dia = float(last.get("bp_dia") or 0)
+            sugar = float(last.get("blood_sugar") or 0)
+            if (sys >= 140 or dia >= 90) or sugar >= 180:
+                items.append("Geriatric care: last reading looks high — consider doctor follow-up.")
+        except Exception:
+            pass
+    meds = clean_text((data.get("geriatric_care") or {}).get("medications"))
+    if meds:
+        items.append("Geriatric care: review today’s medication schedule.")
+    return items[:6]
+def life_stage_health_tab(user_id: str) -> None:
+    """Family & life-stage health tracking (MVP): women, child, youth, geriatric."""
+    data = load_life_stage_data(user_id)
+    st.markdown(
+        """
+        <div class="hero-box">
+            <h1>Family & Life-Stage Health</h1>
+            <p>Track women’s health, child growth and vaccines, youth well-being, and geriatric care in one place.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.caption("This is a tracking and support tool, not a diagnosis. For urgent symptoms, contact a doctor or emergency service.")
+
+    due = _life_stage_next_items(data)
+    if due:
+        st.subheader("What needs attention")
+        for item in due:
+            st.info(item)
+
+    profile_options = ["Myself (Adult)", "Women’s Health", "Child Health", "Youth / Student Health", "Geriatric Care"]
+    current = clean_text(data.get("profile_type")) or "Myself (Adult)"
+    if current not in profile_options:
+        current = "Myself (Adult)"
+    selected_profile = st.selectbox("I want to manage", profile_options, index=profile_options.index(current), key="ls_profile_type")
+    if selected_profile != data.get("profile_type"):
+        data["profile_type"] = selected_profile
+        save_life_stage_data(user_id, data)
+
+    # ------------------------- WOMEN'S HEALTH -------------------------
+    if selected_profile == "Women’s Health":
+        st.subheader("Women’s health")
+        wh = data.setdefault("womens_health", {"cycles": [], "pregnancy": {}, "postnatal": []})
+        wh.setdefault("cycles", []); wh.setdefault("pregnancy", {}); wh.setdefault("postnatal", [])
+
+        with st.expander("Menstrual cycle tracking", expanded=True):
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                period_start = st.date_input("Period start date", value=datetime.now().date(), key="wh_period_start")
+            with c2:
+                period_end = st.date_input("Period end date (optional)", value=datetime.now().date(), key="wh_period_end")
+            with c3:
+                cycle_len = st.number_input("Usual cycle length (days)", min_value=20, max_value=45, value=28, step=1, key="wh_cycle_len")
+            symptoms = st.multiselect("Symptoms", ["Cramps", "Headache", "Mood changes", "Bloating", "Fatigue", "Heavy flow", "Spotting", "Back pain", "Other"], key="wh_symptoms")
+            notes = st.text_area("Notes", key="wh_notes", height=80, placeholder="Flow, pain level, medicines, or anything to remember")
+            if st.button("Save period entry", key="wh_save_cycle", use_container_width=True):
+                wh["cycles"].append({
+                    "start_date": period_start.isoformat(),
+                    "end_date": period_end.isoformat() if period_end >= period_start else "",
+                    "cycle_length_days": int(cycle_len),
+                    "symptoms": symptoms,
+                    "notes": clean_text(notes),
+                    "saved_at": datetime.now().isoformat(timespec="minutes"),
+                })
+                data["womens_health"] = wh
+                save_life_stage_data(user_id, data)
+                st.success("Period entry saved.")
+                st.rerun()
+            if wh["cycles"]:
+                last = wh["cycles"][-1]
+                try:
+                    last_start = datetime.strptime(clean_text(last.get("start_date")), "%Y-%m-%d").date()
+                    est = last_start + timedelta(days=int(last.get("cycle_length_days") or 28))
+                    st.info(f"Next period estimate: **{est.isoformat()}** (estimate only).")
+                except Exception:
+                    pass
+                st.dataframe([{ "Start": c.get("start_date",""), "End": c.get("end_date",""), "Cycle days": c.get("cycle_length_days",""), "Symptoms": ", ".join(c.get("symptoms") or []), "Notes": c.get("notes","") } for c in reversed(wh["cycles"][-8:])], use_container_width=True, hide_index=True)
+
+        with st.expander("Pregnancy / antenatal care"):
+            preg = wh.setdefault("pregnancy", {})
+            p1, p2 = st.columns(2)
+            with p1:
+                lmp_val = clean_text(preg.get("lmp"))
+                try:
+                    lmp_default = datetime.strptime(lmp_val, "%Y-%m-%d").date() if lmp_val else datetime.now().date()
+                except Exception:
+                    lmp_default = datetime.now().date()
+                lmp = st.date_input("Last menstrual period (LMP)", value=lmp_default, key="wh_lmp")
+            with p2:
+                edd_calc = lmp + timedelta(days=280)
+                edd = st.date_input("Expected delivery date (EDD)", value=edd_calc, key="wh_edd")
+            visit_notes = st.text_area("Antenatal visit / plan notes", value=clean_text(preg.get("visit_notes")), key="wh_preg_notes", height=90, placeholder="Next visit date, doctor advice, tests, supplements...")
+            checklist = ["Antenatal booking visit", "Blood pressure checked", "Blood tests / screening", "Ultrasound scan", "Iron/folic acid as advised", "Birth plan discussed"]
+            done = preg.get("checklist") or []
+            new_done = []
+            st.markdown("**Antenatal checklist**")
+            for item in checklist:
+                if st.checkbox(item, value=item in done, key=f"wh_chk_{item}"):
+                    new_done.append(item)
+            if st.button("Save pregnancy details", key="wh_save_preg", use_container_width=True):
+                preg.update({"lmp": lmp.isoformat(), "edd": edd.isoformat(), "visit_notes": clean_text(visit_notes), "checklist": new_done})
+                wh["pregnancy"] = preg
+                data["womens_health"] = wh
+                save_life_stage_data(user_id, data)
+                st.success("Pregnancy details saved.")
+
+        with st.expander("Postnatal care"):
+            pn1, pn2 = st.columns(2)
+            with pn1:
+                pn_date = st.date_input("Check-in date", value=datetime.now().date(), key="wh_pn_date")
+                mood = st.selectbox("Mood / well-being", ["Feeling okay", "Tired", "Anxious", "Low mood", "Need support", "Prefer not to say"], key="wh_pn_mood")
+            with pn2:
+                feeding = st.selectbox("Feeding", ["Breastfeeding", "Formula", "Mixed", "Not applicable"], key="wh_pn_feed")
+                bleeding = st.selectbox("Bleeding/recovery concern", ["Normal / improving", "Heavy or concerning", "Pain/fever", "Other concern", "None"], key="wh_pn_bleed")
+            pn_notes = st.text_area("Postnatal notes", key="wh_pn_notes", height=80, placeholder="Sleep, pain, feeding issues, questions for doctor...")
+            if st.button("Save postnatal check-in", key="wh_save_pn", use_container_width=True):
+                wh.setdefault("postnatal", []).append({"date": pn_date.isoformat(), "mood": mood, "feeding": feeding, "bleeding": bleeding, "notes": clean_text(pn_notes)})
+                data["womens_health"] = wh
+                save_life_stage_data(user_id, data)
+                st.success("Postnatal check-in saved.")
+                st.rerun()
+            if wh.get("postnatal"):
+                st.dataframe(list(reversed(wh["postnatal"][-8:])), use_container_width=True, hide_index=True)
+
+    # ------------------------- CHILD HEALTH -------------------------
+    elif selected_profile == "Child Health":
+        st.subheader("Child health")
+        ch = data.setdefault("child_health", {"profiles": []})
+        ch.setdefault("profiles", [])
+        profiles = ch["profiles"]
+
+        with st.expander("Add child profile", expanded=not profiles):
+            n1, n2, n3 = st.columns(3)
+            with n1:
+                child_name = st.text_input("Child name", key="ch_name")
+            with n2:
+                child_dob = st.date_input("Date of birth", value=datetime.now().date(), min_value=datetime(2000,1,1).date(), max_value=datetime.now().date(), key="ch_dob")
+            with n3:
+                child_sex = st.selectbox("Sex", ["Male", "Female", "Other"], key="ch_sex")
+            if st.button("Add child", key="ch_add", use_container_width=True):
+                if not clean_text(child_name):
+                    st.warning("Enter the child name.")
+                else:
+                    profiles.append({"id": f"CH-{len(profiles)+1}-{int(datetime.now().timestamp())}", "name": clean_text(child_name), "dob": child_dob.isoformat(), "sex": child_sex, "growth": [], "vaccines": [], "milestones": {}})
+                    ch["profiles"] = profiles
+                    data["child_health"] = ch
+                    save_life_stage_data(user_id, data)
+                    st.success("Child profile added.")
+                    st.rerun()
+
+        if not profiles:
+            st.info("Add a child profile to start tracking growth, milestones, and vaccines.")
+        else:
+            names = [f"{p.get('name','Child')} ({_ls_child_age_label(p.get('dob',''))})" for p in profiles]
+            idx = st.selectbox("Select child", list(range(len(names))), format_func=lambda i: names[i], key="ch_select")
+            child = profiles[idx]
+            st.caption(f"Age: **{_ls_child_age_label(child.get('dob',''))}**")
+
+            with st.expander("Growth monitoring", expanded=True):
+                g1,g2,g3,g4 = st.columns(4)
+                with g1: g_date = st.date_input("Date", value=datetime.now().date(), key="ch_g_date")
+                with g2: g_w = st.number_input("Weight (kg)", min_value=0.0, max_value=150.0, value=0.0, step=0.1, key="ch_g_w")
+                with g3: g_h = st.number_input("Height (cm)", min_value=0.0, max_value=220.0, value=0.0, step=0.1, key="ch_g_h")
+                with g4: g_hc = st.number_input("Head circ. (cm)", min_value=0.0, max_value=80.0, value=0.0, step=0.1, key="ch_g_hc")
+                g_note = st.text_input("Note", key="ch_g_note", placeholder="Optional note")
+                if st.button("Save growth entry", key="ch_save_growth", use_container_width=True):
+                    child.setdefault("growth", []).append({"date": g_date.isoformat(), "weight_kg": g_w, "height_cm": g_h, "head_cm": g_hc, "note": clean_text(g_note)})
+                    profiles[idx] = child; ch["profiles"]=profiles; data["child_health"]=ch; save_life_stage_data(user_id,data)
+                    st.success("Growth entry saved.")
+                    st.rerun()
+                if child.get("growth"):
+                    st.dataframe(list(reversed(child["growth"][-10:])), use_container_width=True, hide_index=True)
+
+            with st.expander("Vaccination schedule (Pakistan EPI reference)"):
+                st.caption("Dates are calculated from DOB. Confirm schedule with your clinic/doctor.")
+                dob = clean_text(child.get("dob"))
+                age_days = _ls_age_days(dob)
+                given = {clean_text(v.get("vaccine")).lower(): v for v in (child.get("vaccines") or [])}
+                for row in _pakistan_epi_schedule():
+                    due_on = ""
+                    if dob:
+                        try:
+                            due_on = (datetime.strptime(dob, "%Y-%m-%d").date() + timedelta(days=row["due_days"])).isoformat()
+                        except Exception:
+                            due_on = ""
+                    was = given.get(row["vaccine"].lower(), {})
+                    cA,cB,cC = st.columns([3,2,2])
+                    cA.markdown(f"**{row['vaccine']}**  \n{row['note']} — due: {due_on or 'N/A'}")
+                    given_date = cB.text_input("Date given", value=clean_text(was.get("date_given")), key=f"vac_{idx}_{row['vaccine']}", placeholder="YYYY-MM-DD")
+                    status = "Done" if clean_text(given_date) else ("Due" if (age_days is not None and due_on and datetime.now().date().isoformat() >= due_on) else "Upcoming")
+                    cC.write(status)
+                if st.button("Save vaccination dates", key="ch_save_vac", use_container_width=True):
+                    new_vacs = []
+                    for row in _pakistan_epi_schedule():
+                        val = clean_text(st.session_state.get(f"vac_{idx}_{row['vaccine']}"))
+                        if val:
+                            new_vacs.append({"vaccine": row["vaccine"], "date_given": val})
+                    child["vaccines"] = new_vacs
+                    profiles[idx]=child; ch["profiles"]=profiles; data["child_health"]=ch; save_life_stage_data(user_id,data)
+                    st.success("Vaccination record saved.")
+                    st.rerun()
+
+            with st.expander("Development milestones (quick check)"):
+                milestones = child.get("milestones") or {}
+                items = [
+                    "Smiles/responds (by 2-3 months)", "Holds head steady (by 4 months)", "Sits with support (by 6 months)",
+                    "Crawls/stands with support (by 9-12 months)", "Walks (by 12-18 months)", "Says simple words (by 12-18 months)",
+                    "Runs/climbs (by 2-3 years)", "Speaks short sentences (by 3 years)"
+                ]
+                new_ms = {}
+                for m in items:
+                    new_ms[m] = st.checkbox(m, value=bool(milestones.get(m)), key=f"ms_{idx}_{m}")
+                ms_note = st.text_area("Milestone notes / concerns", value=clean_text(child.get("milestone_notes")), key=f"ms_note_{idx}", height=80)
+                if st.button("Save milestones", key="ch_save_ms", use_container_width=True):
+                    child["milestones"] = new_ms
+                    child["milestone_notes"] = clean_text(ms_note)
+                    profiles[idx]=child; ch["profiles"]=profiles; data["child_health"]=ch; save_life_stage_data(user_id,data)
+                    st.success("Milestones saved.")
+
+    # ------------------------- YOUTH / STUDENT HEALTH -------------------------
+    elif selected_profile == "Youth / Student Health":
+        st.subheader("Youth & student well-being")
+        yh = data.setdefault("youth_health", {"checkins": []})
+        yh.setdefault("checkins", [])
+        st.caption("A simple self check-in for stress, sleep, nutrition and activity. Not a mental-health diagnosis.")
+
+        y1,y2,y3 = st.columns(3)
+        with y1:
+            y_date = st.date_input("Date", value=datetime.now().date(), key="yh_date")
+            sleep_hours = st.number_input("Sleep (hours)", min_value=0.0, max_value=24.0, value=7.0, step=0.5, key="yh_sleep")
+        with y2:
+            stress = st.slider("Stress level (1 = low, 10 = high)", 1, 10, 5, key="yh_stress")
+            mood = st.selectbox("Mood", ["Good", "Okay", "Low", "Anxious", "Overwhelmed", "Prefer not to say"], key="yh_mood")
+        with y3:
+            activity = st.selectbox("Physical activity today", ["None", "15-30 min", "30-60 min", "60+ min"], key="yh_activity")
+            screen = st.selectbox("Screen time", ["<2 hours", "2-4 hours", "4-8 hours", "8+ hours"], key="yh_screen")
+        nutrition = st.text_area("Nutrition / hydration / notes", key="yh_notes", height=80, placeholder="Meals, water, caffeine, concerns...")
+        if st.button("Save well-being check-in", key="yh_save", use_container_width=True):
+            yh["checkins"].append({"date": y_date.isoformat(), "sleep_hours": sleep_hours, "stress": stress, "mood": mood, "activity": activity, "screen_time": screen, "notes": clean_text(nutrition)})
+            data["youth_health"] = yh
+            save_life_stage_data(user_id, data)
+            st.success("Check-in saved.")
+            st.rerun()
+        if yh["checkins"]:
+            st.dataframe(list(reversed(yh["checkins"][-10:])), use_container_width=True, hide_index=True)
+            last = yh["checkins"][-1]
+            if int(last.get("stress",0)) >= 8 or last.get("mood") in {"Anxious","Overwhelmed","Low"}:
+                st.warning("You reported high stress/low mood. Consider talking to a trusted person or booking a doctor/counselor.")
+
+    # ------------------------- GERIATRIC CARE -------------------------
+    elif selected_profile == "Geriatric Care":
+        st.subheader("Geriatric care")
+        gc = data.setdefault("geriatric_care", {"conditions": "", "medications": "", "caregiver_name": "", "caregiver_contact": "", "logs": [], "functional": []})
+        gc.setdefault("logs", []); gc.setdefault("functional", [])
+
+        with st.expander("Care plan & caregiver", expanded=True):
+            g1,g2 = st.columns(2)
+            with g1:
+                gc["conditions"] = st.text_area("Chronic conditions", value=clean_text(gc.get("conditions")), key="gc_conditions", height=90, placeholder="Diabetes, hypertension, arthritis...")
+                gc["medications"] = st.text_area("Medications / schedule", value=clean_text(gc.get("medications")), key="gc_meds", height=90, placeholder="Name, dose, time (morning/evening)")
+            with g2:
+                gc["caregiver_name"] = st.text_input("Caregiver name", value=clean_text(gc.get("caregiver_name")), key="gc_cg_name")
+                gc["caregiver_contact"] = st.text_input("Caregiver contact", value=clean_text(gc.get("caregiver_contact")), key="gc_cg_contact")
+                st.info("Tip: keep medicine times and caregiver contact easy to find for emergencies.")
+            if st.button("Save care plan", key="gc_save_plan", use_container_width=True):
+                data["geriatric_care"] = gc
+                save_life_stage_data(user_id, data)
+                st.success("Care plan saved.")
+
+        with st.expander("Daily health log (BP / sugar / meds)"):
+            d1,d2,d3,d4 = st.columns(4)
+            with d1:
+                log_date = st.date_input("Date", value=datetime.now().date(), key="gc_log_date")
+                bp_sys = st.number_input("BP systolic", min_value=0, max_value=260, value=120, key="gc_sys")
+            with d2:
+                bp_dia = st.number_input("BP diastolic", min_value=0, max_value=160, value=80, key="gc_dia")
+                sugar = st.number_input("Blood sugar", min_value=0.0, max_value=600.0, value=0.0, step=1.0, key="gc_sugar")
+            with d3:
+                weight = st.number_input("Weight (kg)", min_value=0.0, max_value=300.0, value=0.0, step=0.1, key="gc_wt")
+                meds_taken = st.selectbox("Medicines taken today?", ["Yes", "No", "Partially"], key="gc_meds_taken")
+            with d4:
+                fall = st.selectbox("Fall / mobility issue today?", ["No", "Yes - minor", "Yes - needs attention"], key="gc_fall")
+                symptoms = st.text_input("Symptoms / notes", key="gc_symptoms", placeholder="Dizziness, pain, sleep...")
+            if st.button("Save daily log", key="gc_save_log", use_container_width=True):
+                gc.setdefault("logs", []).append({"date": log_date.isoformat(), "bp_sys": bp_sys, "bp_dia": bp_dia, "blood_sugar": sugar, "weight_kg": weight, "meds_taken": meds_taken, "fall": fall, "notes": clean_text(symptoms)})
+                data["geriatric_care"] = gc
+                save_life_stage_data(user_id, data)
+                st.success("Daily log saved.")
+                st.rerun()
+            if gc.get("logs"):
+                st.dataframe(list(reversed(gc["logs"][-14:])), use_container_width=True, hide_index=True)
+
+        with st.expander("Functional health check (basic)"):
+            st.caption("Simple daily-living check. If answers worsen, discuss with a doctor/caregiver.")
+            qs = [
+                "Can bathe/shower independently?",
+                "Can dress independently?",
+                "Can walk/move around safely?",
+                "Can take medicines correctly?",
+                "Can manage meals/eating?",
+                "Can use phone/call for help?",
+            ]
+            answers = {}
+            for q in qs:
+                answers[q] = st.selectbox(q, ["Yes", "Needs some help", "Needs full help"], key=f"gc_fn_{q}")
+            fn_note = st.text_area("Functional notes", key="gc_fn_note", height=70)
+            if st.button("Save functional check", key="gc_save_fn", use_container_width=True):
+                gc.setdefault("functional", []).append({"date": datetime.now().date().isoformat(), "answers": answers, "notes": clean_text(fn_note)})
+                data["geriatric_care"] = gc
+                save_life_stage_data(user_id, data)
+                st.success("Functional check saved.")
+                st.rerun()
+            if gc.get("functional"):
+                last_fn = gc["functional"][-1]
+                st.write("Last check:", last_fn.get("date",""))
+
+    else:
+        st.info("Select a life-stage area above to start tracking.")
+
+    st.markdown("---")
+    st.caption("Reminder: this section stores your self-reported tracking information. Share important changes with your doctor.")
+
+
 def medical_history_tab(user_id: str) -> None:
     """Render the editable patient medical-history interface."""
     history = load_medical_history(user_id)
@@ -9136,7 +9614,7 @@ def dashboard_page() -> None:
         tool_card(
             "👤",
             "User Dashboard",
-            "View and edit your personal information, contact details, and profile photo.",
+            "Manage your profile, medical history, and family/life-stage health tracking (women, child, youth, geriatric).",
             ready=True,
         )
         if st.button("Open User Dashboard", key="open_user_dashboard", use_container_width=True):
@@ -9245,7 +9723,7 @@ def user_dashboard_page() -> None:
 
     user = st.session_state.current_user
     user_id = clean_text(user.get("user_id"))
-    profile_tab, history_tab = st.tabs(["👤 Profile", "🩺 Medical History"])
+    profile_tab, history_tab, life_stage_tab = st.tabs(["👤 Profile", "🩺 Medical History", "🌿 Family & Life-Stage Health"])
 
     with profile_tab:
         photo_column, details_column = st.columns([1, 2.4], gap="large")
@@ -9369,6 +9847,9 @@ def user_dashboard_page() -> None:
 
     with history_tab:
         medical_history_tab(user_id)
+
+    with life_stage_tab:
+        life_stage_health_tab(user_id)
 
 
 def logged_in_patient_identity() -> dict[str, object]:

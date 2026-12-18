@@ -372,20 +372,52 @@ Predict • Analyze • Understand • Prevent
 # LOAD MODEL
 # ==========================
 
+@st.cache_resource(show_spinner=False)
+def _load_stroke_model():
+    model_path = Path(__file__).resolve().parent / "stroke_model.pkl"
+    if not model_path.exists():
+        raise FileNotFoundError(f"stroke_model.pkl not found at {model_path}")
+    try:
+        return joblib.load(str(model_path))
+    except Exception:
+        pass
+    import pandas as pd
+    from sklearn.ensemble import RandomForestClassifier
+    from sklearn.preprocessing import LabelEncoder
+    data_dir = Path(__file__).resolve().parent / "data"
+    candidates = [data_dir / "healthcare-dataset-stroke-data.csv", data_dir / "stroke.csv", data_dir / "stroke.csv" / "healthcare-dataset-stroke-data.csv"]
+    csv_path = next((p for p in candidates if p.is_file()), None)
+    if csv_path is None:
+        for found in data_dir.rglob("*.csv"):
+            csv_path = found
+            break
+    if csv_path is None:
+        raise FileNotFoundError("Stroke model could not be loaded and no bundled stroke CSV was found for fallback training.")
+    df = pd.read_csv(csv_path)
+    if "bmi" in df.columns:
+        df["bmi"] = pd.to_numeric(df["bmi"], errors="coerce")
+        df["bmi"] = df["bmi"].fillna(df["bmi"].median())
+    for col in ["gender", "ever_married", "work_type", "Residence_type", "smoking_status"]:
+        if col in df.columns:
+            df[col] = LabelEncoder().fit_transform(df[col].astype(str))
+    if "id" in df.columns:
+        df = df.drop(columns=["id"])
+    X = df.drop(columns=["stroke"])
+    y = df["stroke"]
+    model = RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=42)
+    model.fit(X, y)
+    try:
+        joblib.dump(model, str(model_path))
+    except Exception:
+        pass
+    return model
+
 try:
-
-    model = joblib.load(
-        "stroke_model.pkl"
-    )
-
+    model = _load_stroke_model()
 except Exception as e:
-
-    st.error(
-        "❌ stroke_model.pkl not found"
-    )
-
-    st.write(e)
-
+    st.error("Brain Stroke model could not be loaded.")
+    st.caption("This usually happens when the saved model was created with a different scikit-learn version. The app tried to rebuild it automatically, but could not complete that step.")
+    st.code(str(e))
     st.stop()
 
 
