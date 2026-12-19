@@ -297,6 +297,29 @@ def _secrets_from_disk_toml() -> dict:
         return {}
 
 
+def _normalize_service_account_info(info: dict) -> dict:
+    """Fix common private-key formatting issues from secrets/file pastes."""
+    normalized = dict(info)
+    pk = normalized.get("private_key")
+    if isinstance(pk, str):
+        # Literal backslash-n sequences (common when pasted into env/secrets).
+        if "\\n" in pk:
+            pk = pk.replace("\\n", "\n")
+        pk = pk.replace("\r\n", "\n").replace("\r", "\n").strip()
+        # Some deployments flatten PEM newlines into spaces.
+        if "-----BEGIN" in pk and "\n" not in pk:
+            header = "-----BEGIN PRIVATE KEY-----"
+            footer = "-----END PRIVATE KEY-----"
+            if header in pk and footer in pk:
+                body = pk.split(header, 1)[1].split(footer, 1)[0].strip()
+                body = "".join(body.split())  # remove all whitespace
+                if body:
+                    wrapped = "\n".join(body[i:i+64] for i in range(0, len(body), 64))
+                    pk = f"{header}\n{wrapped}\n{footer}\n"
+        normalized["private_key"] = pk
+    return normalized
+
+
 def _cloud_service_account_info() -> dict | None:
     """Return an in-memory Google service-account dict taken from Streamlit
     secrets or the environment, without touching the filesystem.
@@ -308,7 +331,7 @@ def _cloud_service_account_info() -> dict | None:
     disk = _secrets_from_disk_toml()
     sa = disk.get("service_account")
     if isinstance(sa, dict) and sa.get("client_email") and sa.get("private_key"):
-        return sa
+        return _normalize_service_account_info(sa)
 
     try:
         secrets = getattr(st, "secrets", None) or {}
@@ -322,7 +345,7 @@ def _cloud_service_account_info() -> dict | None:
         except Exception:
             sa = None
         if isinstance(sa, dict) and sa.get("client_email") and sa.get("private_key"):
-            return sa
+            return _normalize_service_account_info(sa)
 
     candidates: list[object] = []
     plain_secret = secrets.get("GOOGLE_SERVICE_ACCOUNT_JSON")
@@ -340,7 +363,7 @@ def _cloud_service_account_info() -> dict | None:
             except (json.JSONDecodeError, TypeError):
                 continue
         if isinstance(info, dict) and info.get("client_email") and info.get("private_key"):
-            return info
+            return _normalize_service_account_info(info)
     return None
 
 
@@ -1770,19 +1793,32 @@ def get_users_worksheet():
     credentials = None
     service_account_info = _cloud_service_account_info()
     if not service_account_info and SERVICE_ACCOUNT_FILE.exists():
+        file_error = None
         try:
             credentials = Credentials.from_service_account_file(
                 str(SERVICE_ACCOUNT_FILE),
                 scopes=scopes,
             )
         except Exception as error:
-            raise ValueError(
-                "The service-account file was found, but Google could not "
-                "read it.\n"
-                f"File being used: {SERVICE_ACCOUNT_FILE}\n"
-                f"Original error: {error}"
-            ) from error
-    else:
+            file_error = error
+            # Some deployments keep a broken/malformed key file but provide a
+            # valid service account in secrets. Try the secret-backed info next.
+            try:
+                with open(SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+                    import json as _json
+                    file_info = _json.load(fh)
+                if isinstance(file_info, dict) and file_info.get("client_email") and file_info.get("private_key"):
+                    service_account_info = _normalize_service_account_info(file_info)
+            except Exception:
+                pass
+            if not service_account_info:
+                raise ValueError(
+                    "The service-account file was found, but Google could not "
+                    "read it.\n"
+                    f"File being used: {SERVICE_ACCOUNT_FILE}\n"
+                    f"Original error: {file_error}"
+                ) from file_error
+    if credentials is None:
         if service_account_info:
             credentials = Credentials.from_service_account_info(
                 service_account_info,
@@ -1898,21 +1934,32 @@ def get_patients_worksheet():
     import gspread
     from google.oauth2.service_account import Credentials
 
-    if not SERVICE_ACCOUNT_FILE.exists():
-        raise FileNotFoundError(
-            "No Google service-account key was found in the project root or "
-            "clinical_chatbot folder. Restore the private key file, or set "
-            "GOOGLE_SERVICE_ACCOUNT_FILE, before using patient search."
-        )
-
     scopes = [
         "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive",
     ]
-    credentials = Credentials.from_service_account_file(
-        str(SERVICE_ACCOUNT_FILE),
-        scopes=scopes,
-    )
+    service_account_info = _cloud_service_account_info()
+    credentials = None
+    if service_account_info:
+        credentials = Credentials.from_service_account_info(service_account_info, scopes=scopes)
+    elif SERVICE_ACCOUNT_FILE.exists():
+        try:
+            credentials = Credentials.from_service_account_file(str(SERVICE_ACCOUNT_FILE), scopes=scopes)
+        except Exception:
+            try:
+                import json as _json
+                with open(SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+                    file_info = _json.load(fh)
+                if isinstance(file_info, dict) and file_info.get("client_email") and file_info.get("private_key"):
+                    credentials = Credentials.from_service_account_info(
+                        _normalize_service_account_info(file_info), scopes=scopes
+                    )
+            except Exception:
+                credentials = None
+    if credentials is None:
+        raise FileNotFoundError(
+            "No usable Google service-account key was found. Check secrets or the service_account.json file."
+        )
     client = gspread.authorize(credentials)
 
     spreadsheet_id, _ = read_google_sheet_settings()
@@ -2195,18 +2242,27 @@ def _authorized_sheets_client():
         "https://www.googleapis.com/auth/drive",
     ]
     service_account_info = _cloud_service_account_info()
+    file_info = None
+    if SERVICE_ACCOUNT_FILE.exists():
+        try:
+            with open(SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+                import json as _json
+                loaded = _json.load(fh)
+            if isinstance(loaded, dict) and loaded.get("client_email") and loaded.get("private_key"):
+                file_info = _normalize_service_account_info(loaded)
+        except Exception:
+            file_info = None
+    chosen = service_account_info or file_info
+    if chosen:
+        try:
+            credentials = Credentials.from_service_account_info(chosen, scopes=scopes)
+            return gspread.authorize(credentials)
+        except Exception:
+            pass
     if not service_account_info and SERVICE_ACCOUNT_FILE.exists():
         try:
             credentials = Credentials.from_service_account_file(
                 str(SERVICE_ACCOUNT_FILE), scopes=scopes
-            )
-            return gspread.authorize(credentials)
-        except Exception:
-            return None
-    if service_account_info:
-        try:
-            credentials = Credentials.from_service_account_info(
-                service_account_info, scopes=scopes
             )
             return gspread.authorize(credentials)
         except Exception:
@@ -3487,10 +3543,26 @@ def get_legacy_users() -> list[dict[str, str]]:
         "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive",
     ]
-    credentials = Credentials.from_service_account_file(
-        str(SERVICE_ACCOUNT_FILE),
-        scopes=scopes,
-    )
+    service_account_info = _cloud_service_account_info()
+    credentials = None
+    if service_account_info:
+        credentials = Credentials.from_service_account_info(service_account_info, scopes=scopes)
+    elif SERVICE_ACCOUNT_FILE.exists():
+        try:
+            credentials = Credentials.from_service_account_file(str(SERVICE_ACCOUNT_FILE), scopes=scopes)
+        except Exception:
+            try:
+                import json as _json
+                with open(SERVICE_ACCOUNT_FILE, "r", encoding="utf-8") as fh:
+                    file_info = _json.load(fh)
+                if isinstance(file_info, dict) and file_info.get("client_email") and file_info.get("private_key"):
+                    credentials = Credentials.from_service_account_info(
+                        _normalize_service_account_info(file_info), scopes=scopes
+                    )
+            except Exception:
+                credentials = None
+    if credentials is None:
+        return []
     spreadsheet = _call_with_retry(lambda: gspread.authorize(credentials).open_by_key(spreadsheet_id), attempts=5, base_delay=0.6, label="open spreadsheet (direct auth)")
 
     legacy_names = [
@@ -8884,40 +8956,39 @@ def admin_page() -> None:
             box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
             padding: 8px 12px !important;
         }
-        /* Admin nav: keep tabs visible like a proper nav bar (no hidden overflow). */
-        div[data-testid="stTabs"] {
-            margin-top: 0.25rem;
+        /* Admin left sidebar */
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] {
+            gap: 4px !important;
         }
-        div[data-testid="stTabs"] [data-baseweb="tab-list"] {
-            display: flex !important;
-            flex-wrap: wrap !important;
-            gap: 8px 10px !important;
-            overflow: visible !important;
-            background: #ffffff !important;
-            border: 1px solid #dbe4f0 !important;
-            border-radius: 14px !important;
-            padding: 10px 12px !important;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
-        }
-        div[data-testid="stTabs"] [data-baseweb="tab"] {
-            height: auto !important;
-            padding: 9px 14px !important;
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label {
+            background: transparent !important;
+            border: none !important;
             border-radius: 10px !important;
-            background: #f8fafc !important;
-            border: 1px solid #e2e8f0 !important;
-            color: #334155 !important;
-            font-weight: 600 !important;
-            white-space: nowrap !important;
+            padding: 10px 12px !important;
+            margin: 0 !important;
+            box-shadow: none !important;
+            transition: background 0.15s ease, color 0.15s ease;
         }
-        div[data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {
-            background: #eef2ff !important;
-            border-color: #a5b4fc !important;
-            color: #312e81 !important;
-            box-shadow: inset 0 -3px 0 #4f46e5 !important;
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label:hover {
+            background: #f1f5f9 !important;
         }
-        div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
-        div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+        /* Hide the default radio circle */
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label > div:first-child {
             display: none !important;
+        }
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label div[data-testid="stMarkdownContainer"] p {
+            font-size: 0.92rem !important;
+            font-weight: 600 !important;
+            color: #334155 !important;
+            margin: 0 !important;
+        }
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label:has(input:checked) {
+            background: #eef2ff !important;
+            box-shadow: inset 4px 0 0 #4f46e5 !important;
+        }
+        div[class*="st-key-admin_active_tab"] div[role="radiogroup"] > label:has(input:checked) div[data-testid="stMarkdownContainer"] p {
+            color: #312e81 !important;
+            font-weight: 700 !important;
         }
         </style>
         """,
@@ -8960,55 +9031,58 @@ def admin_page() -> None:
         else:
             st.success(str(notice))
 
-    (
-        signup_tab,
-        requests_tab,
-        records_tab,
-        services_tab,
-        commissions_tab,
-        clinic_tab,
-        doctor_accounts_tab,
-        patient_clinics_tab,
-        doctor_clinics_tab,
-    ) = st.tabs(
-        [
-            "Sign up",
-            "Registration Requests",
-            "Patient Records",
-            "Service Assignment",
-            "Commissions",
-            "Clinic Requests",
-            "Doctor Accounts",
-            "Patient Clinics",
-            "Doctor Clinics",
-        ]
+    nav_options = [
+        "Sign up",
+        "Registration Requests",
+        "Patient Records",
+        "Service Assignment",
+        "Commissions",
+        "Clinic Requests",
+        "Doctor Accounts",
+        "Patient Clinics",
+        "Doctor Clinics",
+    ]
+
+    with st.sidebar:
+        st.markdown(
+            """
+            <div style="padding:6px 4px 14px 4px; margin-bottom:6px; border-bottom:1px solid #e5e7eb;">
+              <div style="font-size:1rem; font-weight:800; color:#0f172a;">IHS Admin</div>
+              <div style="font-size:0.76rem; color:#64748b; margin-top:3px;">Clinic management</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption("MENU")
+        active_admin_tab = st.radio(
+            "Admin section",
+            nav_options,
+            key="admin_active_tab",
+            label_visibility="collapsed",
+        )
+
+    st.markdown(
+        f'<div style="font-size:1.35rem; font-weight:800; color:#0f172a; margin:0 0 14px 0;">{html.escape(active_admin_tab)}</div>',
+        unsafe_allow_html=True,
     )
 
-    with signup_tab:
+    if active_admin_tab == "Sign up":
         render_signup_form("admin_signup", auto_login=False)
-
-    with requests_tab:
+    elif active_admin_tab == "Registration Requests":
         _render_registration_requests_tab()
-
-    with records_tab:
+    elif active_admin_tab == "Patient Records":
         _render_patient_records_tab()
-
-    with services_tab:
+    elif active_admin_tab == "Service Assignment":
         _render_service_assignment_tab()
-
-    with commissions_tab:
+    elif active_admin_tab == "Commissions":
         _render_commissions_tab()
-
-    with clinic_tab:
+    elif active_admin_tab == "Clinic Requests":
         _render_clinic_requests_tab()
-
-    with doctor_accounts_tab:
+    elif active_admin_tab == "Doctor Accounts":
         _render_doctor_accounts_tab()
-
-    with patient_clinics_tab:
+    elif active_admin_tab == "Patient Clinics":
         _render_patient_clinic_requests_tab()
-
-    with doctor_clinics_tab:
+    elif active_admin_tab == "Doctor Clinics":
         _render_doctor_clinic_requests_tab()
 
 

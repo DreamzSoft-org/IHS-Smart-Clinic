@@ -19,11 +19,14 @@ import asyncio
 import base64
 import hashlib
 import importlib.util
+import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
@@ -215,6 +218,7 @@ def ensure_chatbot_ready() -> dict:
             sys.path.insert(0, chatbot_dir)
         import database as cb_database
         import mcp_tools as cb_tools
+        cb_sessions = _load_module("clinical_chatbot.sessions", _CHATBOT_DIR / "sessions.py")
         cb_agents = _load_module("clinical_chatbot.agents", _CHATBOT_DIR / "agents.py")
         previous = sys.modules.get("agents")
         sys.modules["agents"] = cb_agents
@@ -228,6 +232,7 @@ def ensure_chatbot_ready() -> dict:
         _cached = {
             "database": cb_database,
             "mcp_tools": cb_tools,
+            "sessions": cb_sessions,
             "agents": cb_agents,
             "app": cb_app,
         }
@@ -373,6 +378,32 @@ def _handle_pending_request(cb: dict, key: str, ctx: dict) -> None:
     if int(result.get("status", 200)) >= 500:
         st.session_state.cb_last_error = st.session_state.get("cb_last_error") or result.get("text", "")
     st.session_state.cb_last_resp = {"id": req["id"], **result}
+
+    # Capture chat session/context for the downloadable discussion report.
+    try:
+        req_url = str((req or {}).get("url") or "")
+        payload = json.loads(result.get("text") or "{}")
+        if req_url.startswith("/agent/chat") and isinstance(payload, dict):
+            sid = payload.get("session_id")
+            if sid:
+                st.session_state["cb_session_id"] = str(sid)
+            output = payload.get("output")
+            if isinstance(output, dict):
+                st.session_state["cb_last_chat_output"] = output
+        # Also remember key patient/appointment context from other endpoints.
+        if isinstance(payload, dict):
+            st.session_state.setdefault("cb_report_context", {})
+            ctx_store = st.session_state["cb_report_context"]
+            if req_url.startswith("/api/identify"):
+                patient = payload.get("patient")
+                if isinstance(patient, dict):
+                    ctx_store["patient"] = patient
+            if req_url.startswith("/api/appointments"):
+                appts = payload.get("appointments")
+                if isinstance(appts, list):
+                    ctx_store["appointments"] = appts
+    except Exception:
+        pass
 
 
 # --- the component: index.html in an iframe + fetch shim -----------------------
@@ -535,6 +566,183 @@ def _component():
     return _COMPONENT
 
 
+# --- discussion report (PDF) ---------------------------------------------------
+
+def _clean_report_text(value: object) -> str:
+    text = str(value or "").replace("\r", "\n")
+    # Remove common markdown markers for a cleaner PDF.
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
+    text = re.sub(r"`(.+?)`", r"\1", text)
+    text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*[-*]\s+", "- ", text, flags=re.MULTILINE)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip()
+
+
+def _collect_discussion_report(cb: dict, session_id: str, patient_id: str) -> dict:
+    report = {
+        "session_id": session_id,
+        "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "patient_id": patient_id,
+        "history": [],
+        "context": dict(st.session_state.get("cb_report_context") or {}),
+        "last_output": dict(st.session_state.get("cb_last_chat_output") or {}),
+    }
+    try:
+        history = cb["sessions"].get_history(session_id)
+        if isinstance(history, list):
+            report["history"] = history
+    except Exception:
+        pass
+    try:
+        cached = cb["sessions"].get_cached_answers(session_id)
+        if isinstance(cached, dict) and cached:
+            report["cached_answers"] = cached
+    except Exception:
+        pass
+    # Best-effort patient details.
+    try:
+        patient = cb["database"].get_patient_by_id(patient_id)
+        if isinstance(patient, dict) and patient:
+            report.setdefault("context", {})["patient"] = patient
+    except Exception:
+        pass
+    return report
+
+
+def _report_summary_lines(report: dict) -> list[str]:
+    lines = []
+    output = report.get("last_output") or {}
+    route = _clean_report_text(output.get("route") or output.get("intent") or "")
+    if route:
+        lines.append(f"Last detected route/intent: {route}")
+    specialist = _clean_report_text(output.get("specialist") or output.get("recommended_specialist") or "")
+    if specialist:
+        lines.append(f"Suggested specialist: {specialist}")
+    urgency = _clean_report_text(output.get("urgency") or output.get("severity") or "")
+    if urgency:
+        lines.append(f"Urgency/severity: {urgency}")
+    if not lines:
+        lines.append("This report summarizes the chatbot discussion available in this session.")
+    return lines
+
+
+def _build_discussion_pdf(report: dict, patient_name: str) -> bytes:
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16*mm, rightMargin=16*mm, topMargin=14*mm, bottomMargin=14*mm)
+    styles = getSampleStyleSheet()
+    styles.add(ParagraphStyle(name="Small", parent=styles["Normal"], fontSize=9, leading=12, textColor=colors.HexColor("#475569")))
+    styles.add(ParagraphStyle(name="Cell", parent=styles["Normal"], fontSize=9, leading=12))
+    styles.add(ParagraphStyle(name="CellHead", parent=styles["Normal"], fontSize=9, leading=12, textColor=colors.white, fontName="Helvetica-Bold"))
+
+    story = []
+    story.append(Paragraph("IHS Clinical Chatbot — Discussion Report", styles["Title"]))
+    story.append(Paragraph("Generated from the chatbot conversation for clinical follow-up. This is not a final diagnosis.", styles["Small"]))
+    story.append(Spacer(1, 4*mm))
+
+    patient = (report.get("context") or {}).get("patient") or {}
+    meta = [
+        ["Patient name", _clean_report_text(patient_name) or "-"],
+        ["Patient ID", _clean_report_text(report.get("patient_id")) or "-"],
+        ["Session ID", _clean_report_text(report.get("session_id")) or "-"],
+        ["Generated at", _clean_report_text(report.get("generated_at")) or "-"],
+    ]
+    if patient.get("phone"):
+        meta.append(["Phone", _clean_report_text(patient.get("phone"))])
+    if patient.get("gender"):
+        meta.append(["Gender", _clean_report_text(patient.get("gender"))])
+    mt = Table([[Paragraph(k, styles["Cell"]), Paragraph(v, styles["Cell"])] for k, v in meta], colWidths=[42*mm, 128*mm])
+    mt.setStyle(TableStyle([
+        ("BACKGROUND", (0,0), (0,-1), colors.HexColor("#f8fafc")),
+        ("BOX", (0,0), (-1,-1), 0.6, colors.HexColor("#cbd5e1")),
+        ("INNERGRID", (0,0), (-1,-1), 0.4, colors.HexColor("#e2e8f0")),
+        ("VALIGN", (0,0), (-1,-1), "TOP"),
+        ("PADDING", (0,0), (-1,-1), 5),
+    ]))
+    story.append(mt)
+    story.append(Spacer(1, 5*mm))
+
+    story.append(Paragraph("Summary", styles["Heading2"]))
+    for line in _report_summary_lines(report):
+        story.append(Paragraph(f"- {html_escape(line)}", styles["Normal"]))
+    story.append(Spacer(1, 3*mm))
+
+    history = report.get("history") or []
+    story.append(Paragraph("Conversation", styles["Heading2"]))
+    if not history:
+        story.append(Paragraph("No saved conversation turns were found for this session yet. Start or continue a chat, then generate the report.", styles["Normal"]))
+    else:
+        rows = [[Paragraph("Role", styles["CellHead"]), Paragraph("Message", styles["CellHead"])]]
+        for turn in history[-60:]:
+            role = str((turn or {}).get("role") or "message").strip().title()
+            content = _clean_report_text((turn or {}).get("content") or "")
+            content = content[:3500] + ("..." if len(content) > 3500 else "")
+            rows.append([Paragraph(html_escape(role), styles["Cell"]), Paragraph(html_escape(content).replace("\n", "<br/>"), styles["Cell"])])
+        ct = Table(rows, colWidths=[28*mm, 142*mm], repeatRows=1)
+        ct.setStyle(TableStyle([
+            ("BACKGROUND", (0,0), (-1,0), colors.HexColor("#1e3a5f")),
+            ("ROWBACKGROUNDS", (0,1), (-1,-1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("BOX", (0,0), (-1,-1), 0.6, colors.HexColor("#cbd5e1")),
+            ("INNERGRID", (0,0), (-1,-1), 0.35, colors.HexColor("#e2e8f0")),
+            ("VALIGN", (0,0), (-1,-1), "TOP"),
+            ("PADDING", (0,0), (-1,-1), 5),
+        ]))
+        story.append(ct)
+
+    story.append(Spacer(1, 4*mm))
+    story.append(Paragraph("Important note", styles["Heading3"]))
+    story.append(Paragraph("This document is an AI-assisted discussion summary. It may be incomplete or inaccurate. A qualified doctor should review symptoms, reports, medicines, and decisions before treatment.", styles["Small"]))
+
+    doc.build(story)
+    return buf.getvalue()
+
+
+def html_escape(text: str) -> str:
+    return (str(text or "")
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace('"', "&quot;")
+            .replace("'", "&#39;"))
+
+
+def _render_discussion_report_box() -> None:
+    session_id = str(st.session_state.get("cb_session_id") or "").strip()
+    with st.expander("📄 Discussion report (PDF)", expanded=False):
+        st.caption("Generate a PDF summary of this chatbot discussion (messages, key details, and a safety note).")
+        if not session_id:
+            st.info("Start a chat first. The report becomes available after the conversation has a session.")
+            return
+        user = st.session_state.get("current_user", {}) or {}
+        patient_id = str(user.get("user_id") or "patient-self")
+        patient_name = str(user.get("full_name") or patient_id)
+        try:
+            cb = ensure_chatbot_ready()
+            report = _collect_discussion_report(cb, session_id, patient_id)
+            pdf_bytes = _build_discussion_pdf(report, patient_name)
+            fname = f"ihs-chat-report-{patient_id}-{datetime.now().strftime('%Y%m%d-%H%M')}.pdf"
+            st.download_button(
+                "Download discussion report (PDF)",
+                data=pdf_bytes,
+                file_name=fname,
+                mime="application/pdf",
+                key=f"cb_report_dl_{session_id}",
+                use_container_width=True,
+            )
+            turns = len(report.get("history") or [])
+            st.caption(f"Session: {session_id} • Messages captured: {turns}")
+        except Exception as e:
+            st.warning("Could not generate the PDF report right now.")
+            with st.expander("Technical details"):
+                st.code(str(e))
+
+
 # --- page ----------------------------------------------------------------------
 
 def _is_doctor() -> bool:
@@ -636,6 +844,8 @@ def render_clinical_chatbot_page() -> None:
     if st.button("← Back to dashboard", key="cb_back_dashboard"):
         st.session_state.active_page = "dashboard"
         st.rerun()
+
+    _render_discussion_report_box()
 
     try:
         cb = ensure_chatbot_ready()
