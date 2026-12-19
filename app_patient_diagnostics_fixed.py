@@ -3611,6 +3611,43 @@ def update_user_fields(user_id: str, fields: dict[str, str]) -> bool:
         return False
 
 
+def delete_user(user_id: str) -> bool:
+    """Permanently remove one account from the Users sheet."""
+    try:
+        worksheet = get_users_worksheet()
+        cell = worksheet.find(clean_text(user_id), in_column=1)
+        if not cell or not cell.row:
+            return False
+        worksheet.delete_rows(int(cell.row))
+        _invalidate_sheet_cache(get_all_users, get_all_patients)
+        return True
+    except Exception:
+        return False
+
+
+def _approved_login_for(user_id: str) -> dict[str, str]:
+    """Login details saved on an approved registration request, if any."""
+    wanted = clean_text(user_id).casefold()
+    if not wanted:
+        return {}
+    try:
+        records = list_registration_requests()
+    except Exception:
+        return {}
+    for record in reversed(records):
+        if clean_text(record.get("status")).casefold() != "approved":
+            continue
+        if clean_text(record.get("patient_id")).casefold() == wanted:
+            return {
+                "request_id": clean_text(record.get("request_id")),
+                "username": clean_text(record.get("username")),
+                "temp_password": clean_text(record.get("temp_password")),
+                "phone": clean_text(record.get("phone")),
+                "full_name": clean_text(record.get("full_name")),
+            }
+    return {}
+
+
 def reset_password_by_user_id(
     user_id: str,
     account_identifier: str,
@@ -3723,6 +3760,10 @@ def create_user(
 
     normalized_email = normalize_email(email)
     normalized_username = normalize_username(username)
+    normalized_user_type = clean_text(user_type)
+    normalized_other_type = (
+        clean_text(other_user_type) if normalized_user_type == "Others" else ""
+    )
 
     # Keep ID allocation and account insertion together inside this process so
     # two simultaneous sign-ups cannot receive the same readable ID.
@@ -3738,13 +3779,6 @@ def create_user(
         user_id = generate_unique_user_id(users, normalized_user_type)
         password_hash, password_salt = hash_password(password)
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-    normalized_user_type = clean_text(user_type)
-    normalized_other_type = (
-        clean_text(other_user_type)
-        if normalized_user_type == "Others"
-        else ""
-    )
 
     # Accept the optional profile fields in the same append, so approval does
     # not have to make extra reads/writes to fill them in afterwards.
@@ -3810,8 +3844,23 @@ def update_last_login(user_id: str) -> None:
         pass
 
 
+def _clear_public_signup_popup_state() -> None:
+    """Signup and account-detail popups must never follow a user into the app."""
+    for _key in list(st.session_state.keys()):
+        _name = str(_key)
+        if (
+            _name.endswith("_last_registration_request")
+            or _name.endswith("_request_dialog_open")
+            or _name == "account_detail_user_id"
+            or _name.endswith("_last_web_clinic_booking")
+            or _name.endswith("_web_clinic_booking_dialog_open")
+        ):
+            st.session_state.pop(_key, None)
+
+
 def save_login_session(user: dict[str, str]) -> None:
     st.session_state.logged_in = True
+    _clear_public_signup_popup_state()
     st.session_state.current_user = {
         key: clean_text(user.get(key, ""))
         for key in [
@@ -4477,6 +4526,7 @@ def top_navigation(title: str) -> None:
     with button_column:
         if st.button("Log out", use_container_width=True):
             st.session_state.logged_in = False
+            _clear_public_signup_popup_state()
             st.session_state.current_user = {}
             st.session_state.active_page = "dashboard"
             st.rerun()
@@ -6068,10 +6118,11 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
         if specialty:
             st.markdown(f"**Specialty:** {specialty}")
         st.info(
-            "**Next step (no registration fee):** the clinic will verify your PMDC number and then create your account. "
-            "After approval you will receive your **Doctor ID (starts with D-)**, username and temporary password on WhatsApp."
+            f"**Request received.** Your reference is `{request_id}`. Save it; the clinic needs it to verify your PMDC No.\n\n"
+            "**Next step:** the clinic verifies your PMDC registration and creates your doctor login. "
+            "Doctor accounts are free. Your Doctor ID (starts with **D-**), username and temporary password "
+            "are sent on WhatsApp."
         )
-        specialty = clean_text(info.get("specialty"))
         admin_message = (
             "Assalamualaikum, new doctor registration request on IHS:\n"
             f"Reference: {request_id}\n"
@@ -6084,14 +6135,15 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
             "Please verify PMDC and create the doctor account."
         )
         st.link_button("Send my details to the clinic on WhatsApp", _wa_link(admin_message), use_container_width=True)
-        if st.button("Done", key=f"{prefix}_new_doctor_request", use_container_width=True):
-            st.session_state.pop(_registration_request_state_key(prefix), None)
+        if st.button("Close", key=f"{prefix}_close_doctor_request", use_container_width=True):
+            st.session_state[f"{prefix}_request_dialog_open"] = False
             st.rerun()
         return
 
-    st.warning(
-        "**Payment pending (Rs. 280):** pay the registration fee, then upload the receipt below. "
-        "Your account (Patient ID, username and password) is created only after the clinic verifies the payment."
+    st.info(
+        f"**Request received.** Your reference is `{request_id}`. Save it; the clinic needs it to verify your payment.\n\n"
+        "**Next step:** pay the one-time Rs. 280 registration fee using the details below, then upload your receipt here. "
+        "Your Patient ID, username and password are created after the clinic verifies the payment."
     )
     st.markdown(
         f"""
@@ -6124,8 +6176,8 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
     st.markdown("#### Upload receipt of payment")
     st.caption("Attach the bank transfer receipt here (JPG, PNG, WEBP or PDF). The admin will see it while approving your request.")
     render_registration_receipt_uploader(request_id, full_name)
-    if st.button("Done", key=f"{prefix}_new_request", use_container_width=True):
-        st.session_state.pop(_registration_request_state_key(prefix), None)
+    if st.button("Close", key=f"{prefix}_close_request", use_container_width=True):
+        st.session_state[f"{prefix}_request_dialog_open"] = False
         st.rerun()
 
 
@@ -6137,9 +6189,54 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
     clinic creates the account only after verifying the Rs. 280 payment.
     """
     state_key = _registration_request_state_key(prefix)
+    dialog_open_key = f"{prefix}_request_dialog_open"
     last_request = st.session_state.get(state_key)
     if isinstance(last_request, dict):
-        _render_registration_payment_panel(last_request, prefix)
+        # After a successful submit the form is replaced by this state, so the
+        # button visibly changes to "Request Submitted" and a second submit
+        # cannot create a duplicate request. All details + receipt live in the
+        # popup opened below.
+        st.markdown(
+            """
+            <div style="border:1px solid #bbf7d0; border-radius:14px; padding:16px 18px;
+                        background:#f0fdf4; margin:12px 0 10px 0;">
+              <div style="font-size:1.05rem; font-weight:800; color:#166534;">✅ Request submitted</div>
+              <div style="font-size:0.82rem; color:#166534; margin-top:4px;">
+                Your request is with the clinic. Open the popup to see your reference,
+                next steps and to upload your receipt.
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.button(
+            "Request Submitted",
+            key=f"{prefix}_submitted_locked",
+            disabled=True,
+            use_container_width=True,
+            type="primary",
+        )
+        open_col, new_col = st.columns([1.7, 1])
+        with open_col:
+            if st.button(
+                "View request details / upload receipt",
+                key=f"{prefix}_reopen_request_dialog",
+                use_container_width=True,
+            ):
+                st.session_state[dialog_open_key] = True
+                st.rerun()
+        with new_col:
+            if st.button(
+                "Register another request",
+                key=f"{prefix}_start_another_request",
+                use_container_width=True,
+            ):
+                st.session_state.pop(state_key, None)
+                st.session_state.pop(dialog_open_key, None)
+                st.rerun()
+        if st.session_state.get(dialog_open_key, False):
+            _render_registration_payment_panel(last_request, prefix)
+        return
 
     st.markdown(
         """
@@ -6407,6 +6504,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
         "specialty": clean_text(doctor_specialty) if is_doctor_signup else "",
     }
+    st.session_state[f"{prefix}_request_dialog_open"] = True
     st.rerun()
 
 
@@ -6823,6 +6921,149 @@ def _render_commissions_tab() -> None:
                 st.error(f"Booking {row['booking_id']} could not be updated.")
 
 
+@st.dialog("Account details", width="medium")
+def _account_details_dialog(user: dict[str, str], key_suffix: str) -> None:
+    """View, edit, resend credentials for, or delete one approved account."""
+    user_id = clean_text(user.get("user_id"))
+    name = clean_text(user.get("full_name")) or clean_text(user.get("username")) or "Account"
+    role = clean_text(user.get("user_type")) or "Patient"
+    is_doctor = role.casefold() == "doctor"
+    id_label = "Doctor ID" if is_doctor else "Patient ID"
+    login = _approved_login_for(user_id)
+    username = login.get("username") or clean_text(user.get("username"))
+    temp_password = login.get("temp_password")
+    if not temp_password and is_doctor:
+        # Doctors created directly by the admin use their PMDC No. as password.
+        temp_password = clean_text(user.get("username")) or clean_text(user.get("pmdc_no"))
+
+    st.markdown(
+        f"""
+        <div style="border:1px solid #dbe4f0; border-radius:14px; padding:14px 16px;
+                    background:linear-gradient(120deg,#eef4ff,#f8fafc); margin-bottom:10px;">
+          <div style="font-size:1.1rem; font-weight:800; color:#0f172a;">{html.escape(name)}</div>
+          <div style="font-size:0.82rem; color:#475569; margin-top:3px;">
+            {id_label}: <code>{html.escape(user_id)}</code> · {html.escape(role)}
+            {(" · PMDC " + html.escape(clean_text(user.get("pmdc_no")) or "N/A")) if is_doctor else ""}
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    st.subheader("Login details")
+    left, right = st.columns(2)
+    with left:
+        st.markdown(f"**{id_label}:** `{user_id or 'N/A'}`")
+        st.markdown(f"**Username:** `{username or 'N/A'}`")
+    with right:
+        if temp_password:
+            st.markdown(f"**Temporary password:** `{temp_password}`")
+            st.caption("Share this only with the account owner.")
+        else:
+            st.info("No temporary password was saved for this account.")
+    specialty = clean_text(user.get("specialty"))
+    if is_doctor and specialty:
+        st.markdown(f"**Specialty:** {specialty}")
+
+    if temp_password:
+        import urllib.parse
+        phone = login.get("phone") or clean_text(user.get("contact_info"))
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if digits.startswith("0"):
+            digits = "92" + digits[1:]
+        elif digits and not digits.startswith("92"):
+            digits = "92" + digits
+        message = (
+            f"Assalamualaikum {name}, your IHS {'doctor' if is_doctor else 'patient'} account is ready.\n"
+            f"{id_label}: {user_id}\n"
+            f"Username: {username}\n"
+            f"Temporary password: {temp_password}\\n"
+            "Please log in and change your password. JazakAllah."
+        )
+        if digits:
+            st.link_button(
+                "Send login details on WhatsApp",
+                "https://wa.me/" + digits + "?text=" + urllib.parse.quote(message),
+                use_container_width=True,
+            )
+
+    st.markdown("---")
+    with st.expander("Edit account details", expanded=False):
+        with st.form(f"acct_edit_{key_suffix}"):
+            e1, e2 = st.columns(2)
+            with e1:
+                edit_name = st.text_input("Full name", value=clean_text(user.get("full_name")), key=f"ae_name_{key_suffix}")
+                edit_email = st.text_input("Email", value=clean_text(user.get("email")), key=f"ae_email_{key_suffix}")
+                edit_phone = st.text_input("Phone / WhatsApp", value=clean_text(user.get("contact_info")), key=f"ae_phone_{key_suffix}")
+                edit_cnic = st.text_input("CNIC", value=clean_text(user.get("cnic_id")), key=f"ae_cnic_{key_suffix}")
+            with e2:
+                edit_gender = st.text_input("Gender", value=clean_text(user.get("gender")), key=f"ae_gender_{key_suffix}")
+                edit_age = st.text_input("Age", value=clean_text(user.get("age")), key=f"ae_age_{key_suffix}")
+                edit_dob = st.text_input("Date of birth (YYYY-MM-DD)", value=clean_text(user.get("date_of_birth")), key=f"ae_dob_{key_suffix}")
+                edit_clinic = st.text_input("Clinic ID(s)", value=clean_text(user.get("clinic_id")), key=f"ae_clinic_{key_suffix}")
+            e3, e4 = st.columns(2)
+            with e3:
+                edit_pmdc = st.text_input("PMDC No.", value=clean_text(user.get("pmdc_no")), key=f"ae_pmdc_{key_suffix}")
+            with e4:
+                edit_specialty = st.text_input("Specialty", value=clean_text(user.get("specialty")), key=f"ae_specialty_{key_suffix}")
+            edit_address = st.text_area("Address", value=clean_text(user.get("address")), height=70, key=f"ae_address_{key_suffix}")
+            edit_blood = st.text_input("Blood group", value=clean_text(user.get("blood_group")), key=f"ae_blood_{key_suffix}")
+            new_password = st.text_input(
+                "New temporary password (leave blank to keep the current one)",
+                type="password", key=f"ae_newpw_{key_suffix}",
+            )
+            save_changes = st.form_submit_button("Save changes", type="primary", use_container_width=True)
+
+        if save_changes:
+            changed = {
+                "full_name": edit_name, "email": edit_email, "contact_info": edit_phone,
+                "cnic_id": edit_cnic, "gender": edit_gender, "age": edit_age,
+                "date_of_birth": edit_dob, "clinic_id": edit_clinic, "pmdc_no": edit_pmdc,
+                "specialty": edit_specialty, "address": edit_address, "blood_group": edit_blood,
+            }
+            changed = {k: v for k, v in changed.items() if v != clean_text(user.get(k, ""))}
+            ok = True
+            if changed:
+                ok = update_user_fields(user_id, changed)
+            if new_password.strip():
+                if len(new_password.strip()) < 8:
+                    st.warning("The new temporary password must be at least 8 characters.")
+                    ok = False
+                else:
+                    try:
+                        reset_password_by_user_id(user_id, username or clean_text(user.get("email")), new_password.strip())
+                        if login.get("request_id"):
+                            update_registration_request(login["request_id"], temp_password=new_password.strip())
+                    except Exception as error:
+                        st.error(f"Password could not be updated: {error}")
+                        ok = False
+            if ok:
+                st.session_state["admin_action_notice"] = f"Updated account {user_id}."
+                st.rerun()
+
+    st.markdown("---")
+    st.subheader("Delete account")
+    st.caption("This permanently removes the login. Registration requests and reports are not deleted.")
+    really_delete = st.checkbox(
+        "I understand this cannot be undone", key=f"acct_del_confirm_{key_suffix}"
+    )
+    delete_col, close_col = st.columns([1, 1])
+    with delete_col:
+        if st.button(
+            "Delete account", key=f"acct_delete_{key_suffix}",
+            disabled=not really_delete, use_container_width=True,
+        ):
+            if delete_user(user_id):
+                st.session_state["account_detail_user_id"] = ""
+                st.session_state["admin_action_notice"] = f"Deleted account {user_id} ({name})."
+                st.rerun()
+            st.error("Could not delete this account. Refresh and try again.")
+    with close_col:
+        if st.button("Close", key=f"acct_close_{key_suffix}", use_container_width=True):
+            st.session_state["account_detail_user_id"] = ""
+            st.rerun()
+
+
 def _render_patient_records_tab() -> None:
     """Full signup details stored in the app; the admin's source of truth."""
     st.subheader("Patient Records (registration details)")
@@ -6862,6 +7103,7 @@ def _render_patient_records_tab() -> None:
             for record in list_registration_requests()
             if clean_text(record.get("status")).casefold() == "approved"
             and clean_text(record.get("username"))
+            and clean_text(record.get("user_type")).casefold() != "doctor"
         ]
     except Exception:
         approved_requests = []
@@ -6874,6 +7116,9 @@ def _render_patient_records_tab() -> None:
     rows: list[dict[str, str]] = []
     for user in users:
         user_id = clean_text(user.get("user_id"))
+        role_key = clean_text(user.get("user_type")).casefold()
+        if role_key not in {"", "patient"}:
+            continue
         name = clean_text(user.get("full_name")) or clean_text(user.get("username"))
         cnic = clean_text(user.get("cnic_id"))
         phone = clean_text(user.get("contact_info"))
@@ -6916,12 +7161,30 @@ def _render_patient_records_tab() -> None:
     if not rows:
         st.info("No patient records match your search.")
         return
-    st.caption(f"Showing {len(rows)} record(s).")
-    st.dataframe(
-        pd.DataFrame(rows),
-        use_container_width=True,
-        hide_index=True,
-    )
+    st.caption(f"Showing {len(rows)} patient record(s). Click a record to view, edit or delete it.")
+    for row in rows:
+        with st.container(border=True):
+            detail_col, open_col = st.columns([6, 1.2])
+            with detail_col:
+                st.markdown(
+                    '<div class="ihs-patient-card" style="background:#ffffff;border-radius:10px;padding:6px 8px;">'
+                    f'<div style="font-size:0.94rem;font-weight:700;color:#0f172a;">'
+                    f"{html.escape(row['Name'])} "
+                    f'<code style="color:#4338ca;font-size:0.82rem;">{html.escape(row["Patient ID"])}</code>'
+                    f" &middot; {html.escape(row['Phone / WhatsApp'] or 'no phone')}</div>"
+                    f'<div style="font-size:0.76rem;color:#64748b;margin-top:3px;">'
+                    f"CNIC: {html.escape(row['CNIC'] or 'N/A')} &middot; "
+                    f"Email: {html.escape(row['Email'] or 'N/A')} &middot; "
+                    f"Reg: {html.escape(row['Registration'])} &middot; "
+                    f"Login: {html.escape(row['Login user'] or 'N/A')}</div>"
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+            with open_col:
+                row_key = re.sub(r"[^a-z0-9]+", "_", row["Patient ID"].casefold()).strip("_")
+                if st.button("Open details", key=f"open_patient_{row_key}", use_container_width=True):
+                    st.session_state["account_detail_user_id"] = row["Patient ID"]
+                    st.rerun()
 
     if approved_requests:
         st.caption(
@@ -8216,7 +8479,8 @@ def doctor_portal_page() -> None:
 def _render_doctor_accounts_tab() -> None:
     st.subheader("Doctor Accounts (PMDC login)")
     st.caption(
-        "Create a doctor account with the PMDC No. as both the login User ID and password. "
+        "Doctors approved from Registration Requests appear here with their Doctor ID, "
+        "username and temporary password. Click a doctor to view, edit or delete the account. "
         "Doctors sign in at /doctors (locally: /?view=doctors)."
     )
 
@@ -8268,26 +8532,32 @@ def _render_doctor_accounts_tab() -> None:
     ]
     st.markdown(f"**Doctor accounts ({len(doctors)})**")
     if doctors:
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "User ID": user.get("user_id", ""),
-                        "Name": user.get("full_name", ""),
-                        "PMDC No.": user.get("pmdc_no", ""),
-                        "Clinic(s)": ", ".join(
-                            clinic_name(part.strip())
-                            for part in clean_text(user.get("clinic_id", "")).split(",")
-                            if part.strip()
-                        ),
-                        "Email": user.get("email", ""),
-                    }
-                    for user in doctors
-                ]
-            ),
-            hide_index=True,
-            use_container_width=True,
+        st.caption(
+            "Click a doctor to see the login details (including the temporary password), "
+            "edit the account, or delete it."
         )
+        for user in doctors:
+            doctor_id = clean_text(user.get("user_id"))
+            with st.container(border=True):
+                name_col, open_col = st.columns([6, 1.2])
+                with name_col:
+                    st.markdown(
+                        '<div class="ihs-doctor-card" style="background:#ffffff;border-radius:10px;padding:6px 8px;">'
+                        f'<div style="font-size:0.95rem;font-weight:700;color:#0f172a;">'
+                        f"{html.escape(clean_text(user.get('full_name')) or 'Doctor')}"
+                        f' <code style="color:#4338ca;font-size:0.82rem;">{html.escape(doctor_id)}</code>'
+                        f' &middot; PMDC {html.escape(clean_text(user.get("pmdc_no")) or "N/A")}</div>'
+                        f'<div style="font-size:0.76rem;color:#64748b;margin-top:3px;">'
+                        f"Specialty: {html.escape(clean_text(user.get('specialty')) or 'N/A')} &middot; "
+                        f"Email: {html.escape(clean_text(user.get('email')) or 'N/A')}</div>"
+                        "</div>",
+                        unsafe_allow_html=True,
+                    )
+                with open_col:
+                    doc_key = re.sub(r"[^a-z0-9]+", "_", doctor_id.casefold()).strip("_")
+                    if st.button("Open details", key=f"open_doctor_{doc_key}", use_container_width=True):
+                        st.session_state["account_detail_user_id"] = doctor_id
+                        st.rerun()
     else:
         st.info("No doctor accounts yet.")
 
@@ -8585,6 +8855,95 @@ def admin_page() -> None:
     """Admin tabs: signup, patient records, payments, commissions, requests."""
     top_navigation("")
 
+    # The startup intro injects full-screen CSS with overflow:hidden. Some
+    # browsers keep it for a moment after login, which freezes scrolling on the
+    # admin screen. Explicitly restore normal document scrolling here.
+    st.markdown(
+        """
+        <style>
+        html, body, .stApp, [data-testid="stAppViewContainer"] {
+            overflow: auto !important;
+            height: auto !important;
+            min-height: 100vh !important;
+        }
+        .block-container {
+            height: auto !important;
+            max-height: none !important;
+            overflow: visible !important;
+            padding-top: 1rem !important;
+        }
+        div[data-testid="stButton"] {
+            position: static !important;
+            inset: auto !important;
+            transform: none !important;
+        }
+        div[data-testid="stVerticalBlockBorderWrapper"] {
+            background: #ffffff !important;
+            border: 1px solid #dbe4f0 !important;
+            border-radius: 12px !important;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+            padding: 8px 12px !important;
+        }
+        /* Admin nav: keep tabs visible like a proper nav bar (no hidden overflow). */
+        div[data-testid="stTabs"] {
+            margin-top: 0.25rem;
+        }
+        div[data-testid="stTabs"] [data-baseweb="tab-list"] {
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 8px 10px !important;
+            overflow: visible !important;
+            background: #ffffff !important;
+            border: 1px solid #dbe4f0 !important;
+            border-radius: 14px !important;
+            padding: 10px 12px !important;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+        }
+        div[data-testid="stTabs"] [data-baseweb="tab"] {
+            height: auto !important;
+            padding: 9px 14px !important;
+            border-radius: 10px !important;
+            background: #f8fafc !important;
+            border: 1px solid #e2e8f0 !important;
+            color: #334155 !important;
+            font-weight: 600 !important;
+            white-space: nowrap !important;
+        }
+        div[data-testid="stTabs"] [data-baseweb="tab"][aria-selected="true"] {
+            background: #eef2ff !important;
+            border-color: #a5b4fc !important;
+            color: #312e81 !important;
+            box-shadow: inset 0 -3px 0 #4f46e5 !important;
+        }
+        div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
+        div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+            display: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    detail_user_id = clean_text(st.session_state.get("account_detail_user_id"))
+    if detail_user_id:
+        detail_user = None
+        try:
+            detail_user = next(
+                (
+                    user
+                    for user in get_all_users()
+                    if clean_text(user.get("user_id")).casefold() == detail_user_id.casefold()
+                ),
+                None,
+            )
+        except Exception:
+            detail_user = None
+        if detail_user:
+            detail_key = re.sub(r"[^a-z0-9]+", "_", detail_user_id.casefold()).strip("_")
+            _account_details_dialog(detail_user, detail_key)
+        else:
+            st.session_state["account_detail_user_id"] = ""
+
     # Row actions deliberately call st.rerun() so the table reloads from the
     # sheet. Carry the result of the one clicked row across that rerun.
     notice = st.session_state.pop("admin_action_notice", None)
@@ -8740,6 +9099,72 @@ def _specialty_matches(wanted: str, doctor_specialty: object) -> bool:
     return wanted in have or have in wanted
 
 
+def _render_booking_received_panel(info: dict[str, str]) -> None:
+    """Open the booking-received popup."""
+    _booking_received_dialog(info)
+
+
+@st.dialog("Booking received", width="medium")
+def _booking_received_dialog(info: dict[str, str]) -> None:
+    """Confirmation + bank-transfer payment after a doctor booking."""
+    booking_id = clean_text(info.get("booking_id"))
+    patient_id = clean_text(info.get("patient_id"))
+    patient_name = clean_text(info.get("patient_name"))
+    doctor_name = clean_text(info.get("doctor_name")) or "Clinic-assigned doctor"
+    specialist = clean_text(info.get("specialist")) or "Consultation"
+    when = clean_text(info.get("when"))
+    mode = clean_text(info.get("mode")) or "Consultation"
+    phone = clean_text(info.get("phone"))
+    service_key = clean_text(info.get("service_key")) or "doctor_gp"
+    label = clean_text(info.get("label")) or f"{specialist} consultation"
+    amount = int(info.get("fee") or 0)
+    dialog_key = clean_text(info.get("dialog_key"))
+
+    st.success("Booking received. The clinic has your request.")
+    st.markdown(f"**Reference:** `{booking_id}`")
+    st.caption("Save this reference. Use it when you send the payment receipt.")
+    st.markdown(
+        f"""<div style="border:1px solid #dbe4f0; border-radius:12px; padding:10px 12px;
+                    background:#ffffff; font-size:0.82rem; color:#0f172a; line-height:1.7;">
+        <b>Patient:</b> {html.escape(patient_name)} ({html.escape(patient_id)})<br/>
+        <b>Doctor:</b> {html.escape(doctor_name)}<br/>
+        <b>Specialty:</b> {html.escape(specialist)}<br/>
+        <b>When:</b> {html.escape(when)}<br/>
+        <b>Mode:</b> {html.escape(mode)}<br/>
+        <b>Contact:</b> {html.escape(phone or '-')}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+    st.info(
+        f"**Next step:** pay **Rs. {amount:,}** by bank transfer using the details below, "
+        "then upload your receipt here or send it on WhatsApp. The clinic confirms your "
+        "appointment after the payment is verified."
+    )
+    st.markdown(
+        f"""<div style="border:1px solid #c7d2fe; border-left:5px solid #4f46e5; border-radius:12px;
+                    padding:10px 12px; background:#ffffff; font-size:0.82rem; color:#1e1b4b; line-height:1.7;">
+        <b>Bank:</b> {BANK_DETAILS['bank']} &nbsp;|&nbsp; <b>A/C:</b> {BANK_DETAILS['account_number']}<br/>
+        <b>Title:</b> {BANK_DETAILS['account_title']}<br/>
+        <b>IBAN:</b> {BANK_DETAILS['iban']}<br/>
+        <b>Amount:</b> Rs. {amount:,}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+    label = label or f"{specialist} consultation"
+    wa_msg = _wa_receipt_message(patient_id, label, amount, booking_id)
+    st.link_button("Send payment receipt on WhatsApp", _wa_link(wa_msg), use_container_width=True)
+
+    st.markdown("#### Upload receipt of payment")
+    st.caption("Attach the bank transfer receipt here (JPG, PNG, WEBP or PDF).")
+    render_receipt_uploader(service_key, label, amount, booking_id, known_patient_id=patient_id)
+
+    if st.button("Close", key=f"booking_dialog_close_{dialog_key}", use_container_width=True):
+        st.session_state[f"{patient_id}_web_clinic_booking_dialog_open"] = False
+        st.rerun()
+
+
 def web_clinic_booking_page() -> None:
     top_navigation("Web Clinic; Book a Doctor")
 
@@ -8750,6 +9175,37 @@ def web_clinic_booking_page() -> None:
     identity = logged_in_patient_identity()
     user_id = identity["user_id"]
     patient_name = identity.get("name", "")
+
+    booking_state_key = f"{user_id}_last_web_clinic_booking"
+    booking_dialog_key = f"{user_id}_web_clinic_booking_dialog_open"
+    last_booking = st.session_state.get(booking_state_key)
+    if isinstance(last_booking, dict):
+        st.markdown(
+            """
+            <div style="border:1px solid #bbf7d0; border-radius:14px; padding:14px 16px;
+                        background:#f0fdf4; margin:12px 0 10px 0;">
+              <div style="font-size:1.02rem; font-weight:800; color:#166534;">Booking received</div>
+              <div style="font-size:0.82rem; color:#166534; margin-top:4px;">
+                Your booking is with the clinic. Open the popup to pay and upload your receipt.
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.button("Booked", key="booking_locked_booked", disabled=True, use_container_width=True, type="primary")
+        view_col, again_col = st.columns([1.7, 1])
+        with view_col:
+            if st.button("View booking details / pay", key="booking_reopen_dialog", use_container_width=True):
+                st.session_state[booking_dialog_key] = True
+                st.rerun()
+        with again_col:
+            if st.button("Book another appointment", key="booking_start_another", use_container_width=True):
+                st.session_state.pop(booking_state_key, None)
+                st.session_state.pop(booking_dialog_key, None)
+                st.rerun()
+        if st.session_state.get(booking_dialog_key, False):
+            _render_booking_received_panel(last_booking)
+        return
 
     allowed, _, _ = service_access_allowed(user_id, "appointment_booking")
     if not allowed:
@@ -9044,7 +9500,7 @@ def web_clinic_booking_page() -> None:
             <div class="fee-card">
               <div class="label">Consultation fee</div>
               <div class="amount">Rs. {fee:,}</div>
-              <div class="ihs">Payment via bank transfer; you’ll get a WhatsApp link with bank details and your reference after you tap Confirm.</div>
+              <div class="ihs">Pay by bank transfer. After you tap Confirm, a popup shows your reference, bank details and the receipt upload.</div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -9172,15 +9628,24 @@ def web_clinic_booking_page() -> None:
                     fee,
                     booking_id or f"BKG-{user_id}",
                 )
-                st.success("Booking created! WhatsApp-opening link + bank-transfer payment next.")
-                st.link_button("📲 Send receipt on WhatsApp to pay", _wa_link(wa_msg), use_container_width=True)
-                render_receipt_uploader(
-                    department_service,
-                    f"{specialty} consultation",
-                    int(fee),
-                    booking_id or f"BKG-{user_id}",
-                )
+                booking_ref = booking_id or f"BKG-{user_id}"
+                st.session_state[booking_state_key] = {
+                    "booking_id": booking_ref,
+                    "patient_id": user_id,
+                    "patient_name": patient_name,
+                    "doctor_name": chosen_doctor_name,
+                    "specialist": booked_specialist,
+                    "when": f"{appt_date} {appt_time}",
+                    "mode": consultation_mode,
+                    "phone": phone,
+                    "service_key": department_service,
+                    "label": f"{booked_specialist} consult ({consultation_mode}) on {appt_date} {appt_time}",
+                    "fee": str(fee),
+                    "dialog_key": booking_ref,
+                }
+                st.session_state[booking_dialog_key] = True
                 st.session_state.pop("paying_for", None)
+                st.rerun()
             except Exception as error:
                 st.error(f"Booking could not be saved right now: {error}")
 
