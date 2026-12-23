@@ -10,6 +10,7 @@ import threading
 import subprocess
 import socket
 import tempfile
+import urllib.parse
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
@@ -4113,9 +4114,20 @@ def save_login_session(user: dict[str, str]) -> None:
             "profile_photo",
             "pmdc_no",
             "clinic_id",
+            "clinic_name",
+            "owner_name",
+            "clinic_type",
+            "clinic_services",
+            "clinic_registration_no",
+            "clinic_doctors_count",
+            "address",
         ]
     }
-    st.session_state.active_page = "dashboard"
+    st.session_state.active_page = (
+        "clinic_dashboard"
+        if is_clinic_user_type(user.get("user_type", ""))
+        else "dashboard"
+    )
 
 
 def update_user_profile(user_id: str, profile: dict[str, str]) -> dict[str, str]:
@@ -10847,6 +10859,792 @@ def doctor_my_bookings_page() -> None:
         )
 
 
+# ---------------------------------------------------------
+# Clinic dashboard (separate from the patient dashboard)
+# ---------------------------------------------------------
+CLINIC_DATA_FILE = BASE_DIR / "clinic_data.json"
+CLINIC_DATA_LOCK = threading.Lock()
+CLINIC_DASHBOARD_TABS = [
+    "Overview",
+    "Our Doctors",
+    "Services",
+    "Appointments",
+    "Clinic Profile",
+]
+CLINIC_SERVICE_CATEGORIES = [
+    "Consultation",
+    "Lab & Diagnostics",
+    "Pharmacy",
+    "In-Patient",
+    "Home Care",
+    "Other",
+]
+
+
+def _read_clinic_data_unlocked() -> dict:
+    CLINIC_DATA_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not CLINIC_DATA_FILE.is_file():
+        return {}
+    try:
+        records = json.loads(CLINIC_DATA_FILE.read_text(encoding="utf-8"))
+        return records if isinstance(records, dict) else {}
+    except Exception:
+        return {}
+
+
+def load_clinic_data(clinic_id: str) -> dict:
+    """Load clinic-managed details (services, added doctors, contact/hours)."""
+    key = clean_text(clinic_id)
+    if not key:
+        return {}
+    with CLINIC_DATA_LOCK:
+        records = _read_clinic_data_unlocked()
+    saved = records.get(key, {})
+    return saved if isinstance(saved, dict) else {}
+
+
+def save_clinic_data(clinic_id: str, data: dict) -> None:
+    key = clean_text(clinic_id)
+    if not key:
+        raise ValueError("A valid clinic ID is required.")
+    with CLINIC_DATA_LOCK:
+        records = _read_clinic_data_unlocked()
+        records[key] = data
+        CLINIC_DATA_FILE.write_text(
+            json.dumps(records, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+
+def _default_clinic_data(user: dict[str, str]) -> dict:
+    """Start a clinic's services from what it entered during signup."""
+    services: list[dict[str, object]] = []
+    for chunk in re.split(r"[,;\n]+", clean_text(user.get("clinic_services"))):
+        name = clean_text(chunk)
+        if not name:
+            continue
+        if any(clean_text(s.get("name")).casefold() == name.casefold() for s in services):
+            continue
+        services.append(
+            {
+                "name": name,
+                "category": "Consultation",
+                "fee": "",
+                "details": "",
+                "available": True,
+            }
+        )
+    return {
+        "services": services,
+        "doctors": [],
+        "whatsapp": clean_text(user.get("contact_info")),
+        "hours": "",
+        "about": "",
+        "updated_at": "",
+    }
+
+
+def _clinic_full_user() -> dict[str, str]:
+    """Merge the signed-in clinic session with the full Users sheet row."""
+    session_user = st.session_state.get("current_user", {}) or {}
+    merged = dict(session_user)
+    user_id = clean_text(session_user.get("user_id"))
+    if user_id:
+        try:
+            sheet_user = find_user_by_id(user_id)
+            if sheet_user:
+                merged = {**sheet_user, **{k: v for k, v in merged.items() if v}}
+        except Exception:
+            pass
+    return merged
+
+
+def update_user_fields(user_id: str, fields: dict[str, str]) -> bool:
+    """Update a small allow-list of user fields in the Users worksheet."""
+    allowed = {"clinic_id", "clinic_name", "specialty", "contact_info"}
+    clean_fields = {
+        key: clean_text(value)
+        for key, value in (fields or {}).items()
+        if key in allowed
+    }
+    if not clean_fields:
+        return False
+    worksheet = get_users_worksheet()
+    cell = worksheet.find(user_id, in_column=1)
+    if cell is None:
+        return False
+    for key, value in clean_fields.items():
+        if key not in USER_HEADERS:
+            continue
+        worksheet.update_cell(cell.row, USER_HEADERS.index(key) + 1, value)
+    _invalidate_sheet_cache(get_all_users)
+    return True
+
+
+def clinic_doctor_accounts(clinic_user_id: str, clinic_label: str) -> list[dict[str, str]]:
+    """Approved Doctor accounts linked to this clinic."""
+    key = clean_text(clinic_user_id).casefold()
+    label = clean_text(clinic_label).casefold()
+    try:
+        users = get_all_users()
+    except Exception:
+        users = []
+    doctors = []
+    for user in users:
+        if clean_text(user.get("user_type", "")).casefold() != "doctor":
+            continue
+        linked_id = clean_text(user.get("clinic_id", "")).casefold()
+        linked_name = clean_text(user.get("clinic_name", "")).casefold()
+        linked_to_id = bool(key) and linked_id == key
+        linked_to_name = (
+            bool(label)
+            and linked_name == label
+            and linked_id in {"", DEFAULT_CLINIC_ID.casefold()}
+        )
+        if linked_to_id or linked_to_name:
+            doctors.append(user)
+    return doctors
+
+
+def clinic_roster(user: dict[str, str], data: dict) -> list[dict[str, str]]:
+    """All doctors this clinic offers: linked accounts plus locally added entries."""
+    clinic_id = clean_text(user.get("user_id"))
+    clinic_label = clean_text(user.get("clinic_name")) or clean_text(user.get("full_name"))
+    entries = data.get("doctors", [])
+    if not isinstance(entries, list):
+        entries = []
+    local_by_id = {
+        clean_text(entry.get("doctor_id")).casefold(): entry
+        for entry in entries
+        if isinstance(entry, dict) and clean_text(entry.get("doctor_id"))
+    }
+    roster: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for account in clinic_doctor_accounts(clinic_id, clinic_label):
+        doc_id = clean_text(account.get("user_id"))
+        seen.add(doc_id.casefold())
+        local = local_by_id.get(doc_id.casefold(), {})
+        specialty = clean_text(account.get("specialty")) or clean_text(local.get("specialty"))
+        roster.append(
+            {
+                "doctor_id": doc_id,
+                "name": clean_text(account.get("full_name")) or doc_id,
+                "pmdc_no": clean_text(account.get("pmdc_no")),
+                "specialty": specialty,
+                "phone": clean_text(account.get("contact_info")),
+                "tier": clean_text(local.get("tier")) or (
+                    "GP" if "gp" in specialty.casefold() else "Specialist"
+                ),
+                "username": clean_text(local.get("username")) or clean_text(account.get("username")),
+                "temp_password": clean_text(local.get("temp_password")),
+                "source": "account",
+            }
+        )
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        doc_id = clean_text(entry.get("doctor_id"))
+        if doc_id.casefold() in seen:
+            continue
+        seen.add(doc_id.casefold())
+        roster.append(
+            {
+                "doctor_id": doc_id,
+                "name": clean_text(entry.get("name")),
+                "pmdc_no": clean_text(entry.get("pmdc_no")),
+                "specialty": clean_text(entry.get("specialty")),
+                "phone": clean_text(entry.get("phone")),
+                "tier": clean_text(entry.get("tier")) or "Specialist",
+                "username": clean_text(entry.get("username")),
+                "temp_password": clean_text(entry.get("temp_password")),
+                "source": "local",
+            }
+        )
+    return [row for row in roster if row.get("name")]
+
+
+def _clinic_credentials_card(user: dict[str, str]) -> None:
+    login = _approved_login_for(clean_text(user.get("user_id")))
+    username = login.get("username") or clean_text(user.get("username"))
+    temp_password = login.get("temp_password") or "Not available (change password if needed)"
+    st.markdown(
+        f"""
+        <div style="border:1px solid #bbf7d0; border-radius:14px; padding:14px 16px;
+                    background:#f0fdf4; margin:10px 0;">
+          <div style="font-size:0.95rem; font-weight:800; color:#166534;">Clinic login credentials</div>
+          <div style="font-size:0.8rem; color:#166534; line-height:1.7; margin-top:5px;">
+            Username: <code>{html.escape(username or 'N/A')}</code> &nbsp;|&nbsp;
+            Temporary password: <code>{html.escape(temp_password)}</code><br/>
+            Log in from the main page with user type <b>Smart Clinic</b> (or any clinic type).
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    phone = login.get("phone") or clean_text(user.get("contact_info"))
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    if digits and login.get("temp_password"):
+        if digits.startswith("0"):
+            digits = "92" + digits[1:]
+        elif not digits.startswith("92"):
+            digits = "92" + digits
+        message = (
+            f"Assalamualaikum {clean_text(user.get('owner_name')) or clean_text(user.get('full_name'))}, "
+            f"your IHS clinic account is ready.\n"
+            f"Clinic: {clean_text(user.get('clinic_name'))}\n"
+            f"Clinic ID: {clean_text(user.get('user_id'))}\n"
+            f"Username: {username}\n"
+            f"Temporary password: {login.get('temp_password')}\n"
+            "Please log in and change your password. JazakAllah."
+        )
+        st.link_button(
+            "Send clinic credentials on WhatsApp",
+            "https://wa.me/" + digits + "?text=" + urllib.parse.quote(message),
+            use_container_width=True,
+        )
+
+
+def _render_clinic_overview_tab(
+    user: dict[str, str], data: dict, roster: list[dict[str, str]]
+) -> None:
+    clinic_label = clean_text(user.get("clinic_name")) or clean_text(user.get("full_name")) or "Clinic"
+    services = data.get("services", [])
+    if not isinstance(services, list):
+        services = []
+    try:
+        cb_db = _load_chatbot_db()
+        appointments = cb_db.get_appointments(active_only=False) if hasattr(cb_db, "get_appointments") else []
+    except Exception:
+        appointments = []
+    doctor_ids = {row["doctor_id"].casefold() for row in roster if row.get("doctor_id")}
+    clinic_appointments = [
+        row for row in appointments
+        if clean_text(row.get("doctor_id", "")).casefold() in doctor_ids
+    ]
+    try:
+        join_requests = [
+            row for row in list_patient_clinic_requests()
+            if clean_text(row.get("clinic_name", "")).casefold()
+            == clinic_label.casefold()
+            or clean_text(row.get("clinic_id", "")).casefold()
+            == clean_text(user.get("user_id")).casefold()
+        ]
+    except Exception:
+        join_requests = []
+
+    st.markdown(
+        f"""
+        <div class="welcome-hero">
+            <h1>{html.escape(clinic_label)}</h1>
+            <p>Clinic ID: <b>{html.escape(clean_text(user.get('user_id')))}</b>
+               &nbsp;|&nbsp; {html.escape(clean_text(user.get('clinic_type')) or 'Clinic')}
+               &nbsp;|&nbsp; Free on trial</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Doctors listed", len(roster))
+    m2.metric("Services offered", len(services))
+    m3.metric("Bookings", len(clinic_appointments))
+    m4.metric("Patient join requests", len(join_requests))
+
+    st.markdown("---")
+    st.subheader("What you can do here")
+    st.caption(
+        "This is your clinic workspace. Add the doctors you provide, list your services, "
+        "check bookings for your doctors, and keep your clinic details up to date."
+    )
+    c1, c2 = st.columns(2)
+    with c1, st.container(border=True):
+        st.markdown("**Provide doctors**")
+        st.caption(
+            "Add a doctor with PMDC No., specialty and login details. Linked doctors appear "
+            "in the doctor list and can receive patient appointments."
+        )
+        if st.button("Go to Our Doctors", key="clinic_ov_doctors", use_container_width=True):
+            st.session_state["clinic_dashboard_tab"] = "Our Doctors"
+            st.rerun()
+    with c2, st.container(border=True):
+        st.markdown("**Manage services**")
+        st.caption(
+            "List consultations, lab tests, pharmacy, in-patient, home visits and other "
+            "services your clinic provides."
+        )
+        if st.button("Go to Services", key="clinic_ov_services", use_container_width=True):
+            st.session_state["clinic_dashboard_tab"] = "Services"
+            st.rerun()
+    c3, c4 = st.columns(2)
+    with c3, st.container(border=True):
+        st.markdown("**Check appointments**")
+        st.caption("See bookings made with your clinic doctors and update their status.")
+        if st.button("Go to Appointments", key="clinic_ov_appointments", use_container_width=True):
+            st.session_state["clinic_dashboard_tab"] = "Appointments"
+            st.rerun()
+    with c4, st.container(border=True):
+        st.markdown("**Clinic profile & login**")
+        st.caption("View your registration details, WhatsApp credentials and visiting hours.")
+        if st.button("Go to Clinic Profile", key="clinic_ov_profile", use_container_width=True):
+            st.session_state["clinic_dashboard_tab"] = "Clinic Profile"
+            st.rerun()
+
+
+def _render_clinic_doctors_tab(
+    user: dict[str, str], data: dict, roster: list[dict[str, str]]
+) -> None:
+    st.subheader("Doctors provided by this clinic")
+    st.caption(
+        "Add doctors with their PMDC No. and specialty. Each doctor gets a Doctor ID "
+        "(D-####) and login details so they can see their appointments."
+    )
+
+    st.markdown(f"**Clinic doctors ({len(roster)})**")
+    if not roster:
+        st.info("No doctors added yet. Use the form below to add your first doctor.")
+    else:
+        for index, row in enumerate(roster):
+            with st.container(border=True):
+                top, actions = st.columns([6, 1.4])
+                with top:
+                    st.markdown(
+                        f"**{html.escape(row['name'])}**"
+                        f" &nbsp; <code style='color:#047857;'>{html.escape(row['doctor_id'] or 'Not linked')}</code>"
+                        f" &nbsp; {html.escape(row['tier'] or 'Doctor')}"
+                    )
+                    st.caption(
+                        f"PMDC: {html.escape(row['pmdc_no'] or 'N/A')} | "
+                        f"Specialty: {html.escape(row['specialty'] or 'N/A')} | "
+                        f"Phone: {html.escape(row['phone'] or 'N/A')}"
+                    )
+                    if row.get("username") or row.get("temp_password"):
+                        st.caption(
+                            f"Login: {html.escape(row['username'] or 'N/A')} | "
+                            f"Temporary password: {html.escape(row['temp_password'] or 'See approval')}"
+                        )
+                with actions:
+                    if row.get("source") == "local":
+                        if st.button(
+                            "Remove",
+                            key=f"clinic_remove_doctor_{index}_{re.sub(r'[^a-z0-9]+', '_', row['doctor_id'].casefold())}",
+                            use_container_width=True,
+                        ):
+                            entries = [
+                                e for e in (data.get("doctors", []) or [])
+                                if isinstance(e, dict)
+                                and clean_text(e.get("doctor_id")).casefold()
+                                != row["doctor_id"].casefold()
+                            ]
+                            data["doctors"] = entries
+                            data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                            save_clinic_data(clean_text(user.get("user_id")), data)
+                            st.rerun()
+
+    st.markdown("---")
+    with st.container(border=True):
+        st.markdown("**Add a doctor to this clinic**")
+        with st.form("clinic_add_doctor_form", clear_on_submit=True):
+            left, right = st.columns(2)
+            with left:
+                doc_name = st.text_input("Doctor full name", placeholder="Dr. Full Name")
+                doc_pmdc = st.text_input("PMDC No.", placeholder="e.g. 12345")
+                doc_specialty = st.selectbox("Specialty", BOOKING_SPECIALTIES)
+                doc_phone = st.text_input("Phone / WhatsApp (optional)")
+            with right:
+                doc_tier = st.radio(
+                    "Consultation tier",
+                    ["GP (Rs. 1,000)", "Specialist (Rs. 2,500)"],
+                    horizontal=False,
+                )
+                doc_hours = st.text_input("Available hours (optional)", placeholder="e.g. Mon-Sat 10 AM - 5 PM")
+                doc_email = st.text_input("Email (optional)")
+                doc_username = st.text_input("Preferred username (optional)")
+            add_doctor = st.form_submit_button("Add doctor", use_container_width=True, type="primary")
+
+        if add_doctor:
+            import secrets
+
+            normalized_pmdc = normalize_pmdc(doc_pmdc)
+            clean_name = clean_text(doc_name)
+            if not clean_name or not normalized_pmdc:
+                st.error("Doctor name and PMDC No. are required.")
+            elif find_user_by_pmdc(normalized_pmdc):
+                st.error(f"A doctor account already exists for PMDC {normalized_pmdc}.")
+            else:
+                username = normalize_username(doc_username)
+                if not username:
+                    base = re.sub(r"[^a-z0-9]", "", clean_name.casefold()) or "doctor"
+                    number = "".join(ch for ch in normalized_pmdc if ch.isdigit())[-4:]
+                    username = normalize_username(f"dr{base[:10]}{number}")
+                if find_user(username):
+                    st.error("That username is already taken. Choose another one.")
+                else:
+                    temp_password = secrets.token_urlsafe(6)
+                    tier = "GP" if doc_tier.startswith("GP") else "Specialist"
+                    clinic_id = clean_text(user.get("user_id"))
+                    clinic_label = clean_text(user.get("clinic_name")) or clean_text(user.get("full_name"))
+                    try:
+                        created = create_user(
+                            clean_name if clean_name.casefold().startswith("dr.") else f"Dr. {clean_name}",
+                            clean_text(doc_email),
+                            username,
+                            temp_password,
+                            "Doctor",
+                            "Prefer not to say",
+                            profile={
+                                "pmdc_no": normalized_pmdc,
+                                "specialty": clean_text(doc_specialty),
+                                "contact_info": clean_text(doc_phone),
+                                "clinic_id": clinic_id,
+                                "clinic_name": clinic_label,
+                                "owner_name": clean_text(user.get("owner_name")),
+                            },
+                        )
+                        doctor_id = clean_text(created.get("user_id"))
+                        try:
+                            cb_db = _load_chatbot_db()
+                            if hasattr(cb_db, "create_doctor"):
+                                cb_db.create_doctor(
+                                    doctor_id=doctor_id,
+                                    name=clean_text(created.get("full_name")),
+                                    specialty=clean_text(doc_specialty),
+                                )
+                        except Exception:
+                            pass
+                        entries = data.get("doctors", [])
+                        if not isinstance(entries, list):
+                            entries = []
+                        entries.append(
+                            {
+                                "doctor_id": doctor_id,
+                                "name": clean_text(created.get("full_name")),
+                                "pmdc_no": normalized_pmdc,
+                                "specialty": clean_text(doc_specialty),
+                                "phone": clean_text(doc_phone),
+                                "tier": tier,
+                                "hours": clean_text(doc_hours),
+                                "username": username,
+                                "temp_password": temp_password,
+                                "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            }
+                        )
+                        data["doctors"] = entries
+                        data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                        save_clinic_data(clinic_id, data)
+                        st.success(
+                            f"Doctor added. Doctor ID: **{doctor_id}** | Username: **{username}** | "
+                            f"Temporary password: **{temp_password}**"
+                        )
+                        st.caption("Share the login details with the doctor. They can sign in as Doctor.")
+                    except Exception as error:
+                        st.error(f"Could not add this doctor: {error}")
+
+    # Link existing approved doctor accounts that are not yet attached to this clinic.
+    try:
+        unassigned = [
+            doc for doc in get_all_users()
+            if clean_text(doc.get("user_type", "")).casefold() == "doctor"
+            and clean_text(doc.get("clinic_id", "")).casefold() != clean_text(user.get("user_id")).casefold()
+        ]
+    except Exception:
+        unassigned = []
+    if unassigned:
+        st.markdown("---")
+        with st.container(border=True):
+            st.markdown("**Link an existing doctor account**")
+            st.caption("Attach an already approved doctor to this clinic so their appointments show here.")
+            options = {
+                f"{clean_text(d.get('full_name'))} ({clean_text(d.get('user_id'))})": clean_text(d.get("user_id"))
+                for d in unassigned
+            }
+            with st.form("clinic_link_doctor_form", clear_on_submit=False):
+                selected = st.selectbox("Doctor account", list(options))
+                link_doctor = st.form_submit_button("Link doctor to clinic", use_container_width=True)
+            if link_doctor:
+                try:
+                    ok = update_user_fields(
+                        options[selected],
+                        {
+                            "clinic_id": clean_text(user.get("user_id")),
+                            "clinic_name": clean_text(user.get("clinic_name"))
+                            or clean_text(user.get("full_name")),
+                        },
+                    )
+                    if ok:
+                        st.success(f"Linked {selected} to this clinic.")
+                        st.rerun()
+                    else:
+                        st.error("Could not link this doctor account.")
+                except Exception as error:
+                    st.error(f"Could not link this doctor account: {error}")
+
+
+def _render_clinic_services_tab(user: dict[str, str], data: dict) -> None:
+    st.subheader("Services this clinic provides")
+    st.caption(
+        "Add the services you offer, their fees and availability. IHS uses this list "
+        "when publishing your clinic profile to patients."
+    )
+    services = data.get("services", [])
+    if not isinstance(services, list):
+        services = []
+
+    with st.form("clinic_add_service_form", clear_on_submit=True):
+        s1, s2, s3 = st.columns([2, 1.2, 1])
+        with s1:
+            name = st.text_input("Service name", placeholder="e.g. General OPD, Lab Test, Pharmacy")
+        with s2:
+            category = st.selectbox("Category", CLINIC_SERVICE_CATEGORIES)
+        with s3:
+            fee = st.text_input("Fee (optional)", placeholder="e.g. Rs. 1,000")
+        details = st.text_input("Short details (optional)", placeholder="e.g. Mon-Sat, 10 AM - 5 PM")
+        add_service = st.form_submit_button("Add service", use_container_width=True, type="primary")
+
+    if add_service:
+        clean_name = clean_text(name)
+        if not clean_name:
+            st.error("Enter a service name.")
+        elif any(clean_text(s.get("name")).casefold() == clean_name.casefold() for s in services):
+            st.warning("This service is already listed.")
+        else:
+            services.append(
+                {
+                    "name": clean_name,
+                    "category": clean_text(category),
+                    "fee": clean_text(fee),
+                    "details": clean_text(details),
+                    "available": True,
+                }
+            )
+            data["services"] = services
+            data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            save_clinic_data(clean_text(user.get("user_id")), data)
+            st.rerun()
+
+    st.markdown("---")
+    st.markdown(f"**Listed services ({len(services)})**")
+    if not services:
+        st.info("No services listed yet.")
+        return
+    for index, service in enumerate(services):
+        if not isinstance(service, dict):
+            continue
+        with st.container(border=True):
+            left, right = st.columns([6, 1.4])
+            with left:
+                st.markdown(
+                    f"**{html.escape(clean_text(service.get('name')))}**"
+                    f" &nbsp; <span style='color:#64748b;font-size:0.8rem;'>"
+                    f"{html.escape(clean_text(service.get('category')) or 'Other')}</span>"
+                )
+                st.caption(
+                    f"Fee: {html.escape(clean_text(service.get('fee')) or 'On request')} | "
+                    f"{html.escape(clean_text(service.get('details')) or 'No extra details')}"
+                )
+            with right:
+                if st.button("Remove", key=f"clinic_remove_service_{index}", use_container_width=True):
+                    services = [
+                        s for i, s in enumerate(services)
+                        if i != index
+                    ]
+                    data["services"] = services
+                    data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    save_clinic_data(clean_text(user.get("user_id")), data)
+                    st.rerun()
+
+
+def _render_clinic_appointments_tab(roster: list[dict[str, str]]) -> None:
+    st.subheader("Appointments for your doctors")
+    st.caption("Bookings made with the doctors listed under this clinic.")
+    doctor_ids = {
+        clean_text(row.get("doctor_id")).casefold(): clean_text(row.get("name"))
+        for row in roster
+        if row.get("doctor_id")
+    }
+    try:
+        cb_db = _load_chatbot_db()
+        all_appointments = (
+            cb_db.get_appointments(active_only=False)
+            if hasattr(cb_db, "get_appointments")
+            else []
+        )
+    except Exception as error:
+        st.warning(f"Could not load appointments right now: {error}")
+        return
+
+    appointments = [
+        row for row in all_appointments
+        if clean_text(row.get("doctor_id", "")).casefold() in doctor_ids
+    ]
+    if not appointments:
+        st.info("No appointments for your doctors yet.")
+        return
+
+    appointments.sort(
+        key=lambda row: clean_text(row.get("date")) + clean_text(row.get("created_at")),
+        reverse=True,
+    )
+    for row in appointments:
+        appointment_id = clean_text(row.get("appointment_id"))
+        status = clean_text(row.get("status")) or "active"
+        with st.container(border=True):
+            head, action = st.columns([6, 1.4])
+            with head:
+                st.markdown(
+                    f"**{appointment_id}** &nbsp; <code>{html.escape(status)}</code>"
+                )
+                st.caption(
+                    f"Doctor: {html.escape(doctor_ids.get(clean_text(row.get('doctor_id')).casefold(), clean_text(row.get('doctor_name')) or 'N/A'))}"
+                    f" | Patient ID: {html.escape(clean_text(row.get('patient_id')) or 'N/A')}"
+                    f" | Date: {html.escape(clean_text(row.get('date')) or 'N/A')}"
+                    f" | Mode: {html.escape(clean_text(row.get('consultation_mode')) or 'N/A')}"
+                )
+                if clean_text(row.get("reason")):
+                    st.caption(f"Reason: {html.escape(clean_text(row.get('reason')))}")
+                if clean_text(row.get("contact_phone")):
+                    st.caption(f"Contact: {html.escape(clean_text(row.get('contact_phone')))}")
+            with action:
+                if status.casefold() not in {"completed", "cancelled"}:
+                    if st.button(
+                        "Mark completed",
+                        key=f"clinic_complete_{re.sub(r'[^a-z0-9]+', '_', appointment_id.casefold())}",
+                        use_container_width=True,
+                    ):
+                        try:
+                            if cb_db.update_appointment(appointment_id, {"status": "completed"}):
+                                st.success(f"Appointment {appointment_id} marked completed.")
+                                st.rerun()
+                            else:
+                                st.error("Appointment could not be updated.")
+                        except Exception as error:
+                            st.error(f"Could not update appointment: {error}")
+
+
+def _render_clinic_profile_tab(user: dict[str, str], data: dict) -> None:
+    st.subheader("Clinic profile")
+    st.caption("Your approved clinic details, login credentials and contact settings.")
+
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div style="font-size:1rem; font-weight:800; color:#0f172a;">
+              {html.escape(clean_text(user.get('clinic_name')) or clean_text(user.get('full_name')) or 'Clinic')}
+              <code style="color:#047857;">{html.escape(clean_text(user.get('user_id')))}</code>
+            </div>
+            <div style="font-size:0.8rem; color:#475569; line-height:1.8; margin-top:5px;">
+              Type: {html.escape(clean_text(user.get('clinic_type')) or 'N/A')} &nbsp;|&nbsp;
+              Owner: {html.escape(clean_text(user.get('owner_name')) or clean_text(user.get('full_name')) or 'N/A')} &nbsp;|&nbsp;
+              CNIC: {html.escape(clean_text(user.get('cnic_id')) or 'N/A')}<br/>
+              Registration / licence no.: {html.escape(clean_text(user.get('clinic_registration_no')) or 'N/A')} &nbsp;|&nbsp;
+              doctors declared at signup: {html.escape(clean_text(user.get('clinic_doctors_count')) or 'N/A')}<br/>
+              WhatsApp / phone: {html.escape(clean_text(user.get('contact_info')) or 'N/A')} &nbsp;|&nbsp;
+              Email: {html.escape(clean_text(user.get('email')) or 'N/A')}<br/>
+              Address: {html.escape(clean_text(user.get('address')) or 'N/A')}<br/>
+              Signup services: {html.escape(clean_text(user.get('clinic_services')) or 'N/A')}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption("Clinics join free on trial. IHS will contact you about paid plans later.")
+
+    _clinic_credentials_card(user)
+
+    st.markdown("---")
+    with st.container(border=True):
+        st.markdown("**Update clinic contact details**")
+        with st.form("clinic_profile_form", clear_on_submit=False):
+            whatsapp = st.text_input(
+                "WhatsApp / phone for patients",
+                value=clean_text(data.get("whatsapp")) or clean_text(user.get("contact_info")),
+            )
+            hours = st.text_input(
+                "Visiting hours",
+                value=clean_text(data.get("hours")),
+                placeholder="e.g. Mon-Sat 9 AM - 6 PM",
+            )
+            about = st.text_area(
+                "About this clinic",
+                value=clean_text(data.get("about")),
+                height=90,
+            )
+            save_profile = st.form_submit_button("Save clinic details", use_container_width=True, type="primary")
+        if save_profile:
+            data["whatsapp"] = clean_text(whatsapp)
+            data["hours"] = clean_text(hours)
+            data["about"] = clean_text(about)
+            data["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            save_clinic_data(clean_text(user.get("user_id")), data)
+            st.success("Clinic details saved.")
+
+    try:
+        clinic_label = clean_text(user.get("clinic_name")) or clean_text(user.get("full_name"))
+        join_requests = [
+            row for row in list_patient_clinic_requests()
+            if clean_text(row.get("clinic_name", "")).casefold() == clinic_label.casefold()
+            or clean_text(row.get("clinic_id", "")).casefold()
+            == clean_text(user.get("user_id")).casefold()
+        ]
+    except Exception:
+        join_requests = []
+    if join_requests:
+        st.markdown("---")
+        st.subheader("Patients linked / requesting this clinic")
+        for row in join_requests:
+            st.caption(
+                f"{clean_text(row.get('patient_name')) or clean_text(row.get('patient_id'))} "
+                f"({clean_text(row.get('patient_id'))}) - {clean_text(row.get('status')) or 'pending'}"
+            )
+
+
+def clinic_dashboard_page() -> None:
+    """Dedicated workspace for approved clinic accounts."""
+    top_navigation("Clinic Dashboard")
+    user = _clinic_full_user()
+    clinic_id = clean_text(user.get("user_id"))
+    clinic_label = (
+        clean_text(user.get("clinic_name"))
+        or clean_text(user.get("full_name"))
+        or "Clinic"
+    )
+    data = load_clinic_data(clinic_id)
+    if not data:
+        data = _default_clinic_data(user)
+    data.setdefault("services", [])
+    data.setdefault("doctors", [])
+    roster = clinic_roster(user, data)
+
+    with st.sidebar:
+        st.markdown(
+            f"""
+            <div style="padding:6px 4px 14px 4px; margin-bottom:6px; border-bottom:1px solid #e5e7eb;">
+              <div style="font-size:1rem; font-weight:800; color:#0f172a;">{html.escape(clinic_label)}</div>
+              <div style="font-size:0.76rem; color:#64748b; margin-top:3px;">
+                {html.escape(clinic_id)} &middot; Clinic Dashboard
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption("CLINIC MENU")
+        active_tab = st.radio(
+            "Clinic section",
+            CLINIC_DASHBOARD_TABS,
+            key="clinic_dashboard_tab",
+            label_visibility="collapsed",
+        )
+
+    if active_tab == "Overview":
+        _render_clinic_overview_tab(user, data, roster)
+    elif active_tab == "Our Doctors":
+        _render_clinic_doctors_tab(user, data, roster)
+    elif active_tab == "Services":
+        _render_clinic_services_tab(user, data)
+    elif active_tab == "Appointments":
+        _render_clinic_appointments_tab(roster)
+    elif active_tab == "Clinic Profile":
+        _render_clinic_profile_tab(user, data)
+
+
 def dashboard_page() -> None:
     top_navigation("")
 
@@ -13065,6 +13863,8 @@ elif require_registration_payment():
     render_payment_gate("registration", identity, subscription)
 elif current_user_is_admin():
     admin_page()
+elif current_user_is_clinic():
+    clinic_dashboard_page()
 elif (
     st.session_state.active_page == "patient_search"
     and current_user_is_doctor()
