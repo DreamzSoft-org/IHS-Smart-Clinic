@@ -675,6 +675,21 @@ div[data-baseweb="input"] input::placeholder {
         "🚀 Analyze Stroke Risk",
         use_container_width=True
     ):
+        try:
+            from app_patient_diagnostics_fixed import (
+                current_user_is_admin, current_user_is_doctor,
+                logged_in_patient_identity, service_access_allowed, record_service_usage,
+            )
+            if current_user_is_doctor() and not current_user_is_admin():
+                _identity = logged_in_patient_identity()
+                _ok, _msg, _sub = service_access_allowed(str(_identity.get("user_id","")), "brain_stroke")
+                if not _ok:
+                    st.error(_msg)
+                    st.stop()
+                record_service_usage(str(_identity.get("user_id","")), "brain_stroke")
+        except Exception:
+            # Standalone stroke app mode has no parent billing context.
+            pass
 
 
         # --------------------------

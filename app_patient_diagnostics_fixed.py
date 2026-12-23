@@ -99,6 +99,19 @@ MEDICAL_HISTORY_LOCK = threading.Lock()
 LIFE_STAGE_DATA_DIR = MEDICAL_HISTORY_DATA_DIR / "life_stage_data"
 LIFE_STAGE_FILE = LIFE_STAGE_DATA_DIR / "life_stage_data.json"
 LIFE_STAGE_LOCK = threading.Lock()
+SERVICE_USAGE_LOCK = threading.Lock()
+LAB_TEST_RESULTS_LOCK = threading.Lock()
+
+SERVICE_USAGE_FILE = BASE_DIR / "service_usage_data.json"
+LAB_TEST_RESULTS_FILE = BASE_DIR / "lab_test_results_data.json"
+DOCTOR_FREE_SERVICE_LIMITS = {
+    "full_diagnostics": 10,
+    "heart_disease": 5,
+    "brain_stroke": 5,
+    "breast_cancer": 5,
+    "appointment_booking": 5,
+    "clinical_chatbot": 5,
+}
 
 DIAGNOSTIC_REPORTS_FILE = BASE_DIR / "diagnostic_reports_data.json"
 
@@ -1582,6 +1595,12 @@ USER_HEADERS = LEGACY_USER_HEADERS + [
     "pmdc_no",
     "clinic_id",
     "specialty",
+    "clinic_name",
+    "owner_name",
+    "clinic_registration_no",
+    "clinic_type",
+    "clinic_services",
+    "clinic_doctors_count",
 ]
 
 USER_TYPE_OPTIONS = [
@@ -1593,6 +1612,23 @@ USER_TYPE_OPTIONS = [
     "Smart Hospital",
     "Admin",
     "Others",
+]
+
+PUBLIC_CLINIC_SIGNUP_ROLE = "Clinic / Smart Clinic"
+CLINIC_USER_TYPES = {
+    "smart clinic",
+    "clinic",
+    "clinic / smart clinic",
+    "smart e-lab",
+    "smart e-pharmacy",
+    "smart hospital",
+}
+CLINIC_TYPE_OPTIONS = [
+    "Smart Clinic",
+    "Smart E-Lab",
+    "Smart E-Pharmacy",
+    "Smart Hospital",
+    "Other Clinic",
 ]
 
 # ---------------------------------------------------------
@@ -1678,15 +1714,30 @@ PATIENT_HEADERS = [
 
 PATIENT_ID_PATTERN = re.compile(r"^P-(\d+)$", re.IGNORECASE)
 DOCTOR_ID_PATTERN = re.compile(r"^D-(\d+)$", re.IGNORECASE)
+CLINIC_ID_PATTERN = re.compile(r"^C-(\d+)$", re.IGNORECASE)
 USER_ID_START = 1001
 USER_ID_LOCK = threading.Lock()
 
 
+def is_clinic_user_type(value: object) -> bool:
+    """Return True for any clinic-style account, including partner clinics."""
+    return clean_text(value).casefold() in CLINIC_USER_TYPES
+
+
 def generate_unique_user_id(users: list[dict[str, str]], user_type: str = "Patient") -> str:
-    """Return the next readable ID: P-#### for patients, D-#### for doctors."""
-    is_doctor = clean_text(user_type).casefold() == "doctor"
-    prefix = "D" if is_doctor else "P"
-    pattern = DOCTOR_ID_PATTERN if is_doctor else PATIENT_ID_PATTERN
+    """Return the next readable ID: P-####, D-#### or C-#### for clinics."""
+    normalized_type = clean_text(user_type).casefold()
+    is_doctor = normalized_type == "doctor"
+    is_clinic = is_clinic_user_type(user_type)
+    if is_clinic:
+        prefix = "C"
+        pattern = CLINIC_ID_PATTERN
+    elif is_doctor:
+        prefix = "D"
+        pattern = DOCTOR_ID_PATTERN
+    else:
+        prefix = "P"
+        pattern = PATIENT_ID_PATTERN
     used_numbers = set()
     for user in users:
         match = pattern.fullmatch(clean_text(user.get("user_id")))
@@ -2127,6 +2178,73 @@ def mark_commission_status(row: int, status: str) -> bool:
 
 
 # ---------------------------------------------------------
+# Service usage (local testing limits for doctor accounts)
+# ---------------------------------------------------------
+
+def _read_service_usage_unlocked() -> dict[str, dict[str, int]]:
+    if not SERVICE_USAGE_FILE.is_file():
+        return {}
+    try:
+        data = json.loads(SERVICE_USAGE_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def get_service_usage_count(user_id: str, service_key: str) -> int:
+    uid = clean_text(user_id)
+    key = clean_text(service_key).casefold()
+    if not uid or not key:
+        return 0
+    with SERVICE_USAGE_LOCK:
+        data = _read_service_usage_unlocked()
+        user_row = data.get(uid, {})
+        if not isinstance(user_row, dict):
+            return 0
+        try:
+            return max(0, int(user_row.get(key, 0) or 0))
+        except Exception:
+            return 0
+
+
+def record_service_usage(user_id: str, service_key: str) -> int:
+    uid = clean_text(user_id)
+    key = clean_text(service_key).casefold()
+    if not uid or not key:
+        return 0
+    with SERVICE_USAGE_LOCK:
+        data = _read_service_usage_unlocked()
+        user_row = data.get(uid, {})
+        if not isinstance(user_row, dict):
+            user_row = {}
+        try:
+            current = max(0, int(user_row.get(key, 0) or 0))
+        except Exception:
+            current = 0
+        current += 1
+        user_row[key] = current
+        data[uid] = user_row
+        tmp = SERVICE_USAGE_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(SERVICE_USAGE_FILE)
+        return current
+
+
+def doctor_service_limit(service_key: str) -> int | None:
+    return DOCTOR_FREE_SERVICE_LIMITS.get(clean_text(service_key).casefold())
+
+
+def doctor_service_status(user_id: str, service_key: str) -> dict[str, object]:
+    """Return free-trial usage for a doctor on one service."""
+    limit = doctor_service_limit(service_key)
+    if limit is None:
+        return {"allowed": True, "used": 0, "limit": None, "remaining": None}
+    used = get_service_usage_count(user_id, service_key)
+    remaining = max(0, limit - used)
+    return {"allowed": used < limit, "used": used, "limit": limit, "remaining": remaining}
+
+
+# ---------------------------------------------------------
 # Service subscriptions (payment records live in the shared
 # spreadsheet). Admins mark a service Active / Pending / Revoked
 # after verifying payment; the app then unlocks or blocks it for
@@ -2430,11 +2548,18 @@ REGISTRATION_REQUEST_HEADERS = [
     # one-time success message.
     "username",
     "temp_password",
-    # A request can be for a patient or a doctor. Doctors sign up free and
-    # are identified by their PMDC No.
+    # A request can be for a patient, doctor or clinic. Doctors sign up free
+    # and are identified by their PMDC No.; clinics are verified by owner and
+    # registration details.
     "user_type",
     "pmdc_no",
     "specialty",
+    "clinic_name",
+    "owner_name",
+    "clinic_registration_no",
+    "clinic_type",
+    "clinic_services",
+    "clinic_doctors_count",
 ]
 
 
@@ -2509,12 +2634,14 @@ def list_registration_requests() -> list[dict[str, object]]:
 
 
 def create_registration_request(details: dict[str, str]) -> str:
-    """Store a new patient or doctor registration request and return its reference."""
+    """Store a new patient, doctor or clinic request and return its reference."""
     import time
 
     worksheet = get_registration_requests_worksheet()
     request_id = f"REG-{int(time.time() * 1000) % 1000000000:09d}"
     user_type = clean_text(details.get("user_type")) or "Patient"
+    signup_type = user_type.casefold()
+    no_fee = signup_type == "doctor" or is_clinic_user_type(user_type)
     values = [
         request_id,
         clean_text(details.get("full_name")),
@@ -2529,7 +2656,7 @@ def create_registration_request(details: dict[str, str]) -> str:
         clean_text(details.get("emergency_contact_name")),
         clean_text(details.get("emergency_contact_phone")),
         clean_text(details.get("preferred_username")),
-        "0" if user_type.casefold() == "doctor" else "280",
+        "0" if no_fee else "280",
         "pending",
         clean_text(details.get("receipt_file")),
         "",
@@ -2540,6 +2667,12 @@ def create_registration_request(details: dict[str, str]) -> str:
         user_type,
         clean_text(details.get("pmdc_no")),
         clean_text(details.get("specialty")),
+        clean_text(details.get("clinic_name")),
+        clean_text(details.get("owner_name")),
+        clean_text(details.get("clinic_registration_no")),
+        clean_text(details.get("clinic_type")),
+        clean_text(details.get("clinic_services")),
+        clean_text(details.get("clinic_doctors_count")),
     ]
     worksheet.append_row(values, value_input_option="RAW")
     _invalidate_sheet_cache(list_registration_requests)
@@ -3044,25 +3177,40 @@ def service_access_allowed(
     patient_id: str, service: str
 ) -> tuple[bool, str, dict[str, object]]:
     """Allow by default (no rows yet); block only when an explicit row exists
-    and its status is not 'active'. Doctors and admins always have access."""
-    if current_user_is_admin() or current_user_is_doctor():
+    and its status is not 'active'. Doctors get limited free test runs, then pay."""
+    if current_user_is_admin():
         return True, "", {}
     patient_id = clean_text(patient_id)
     if not patient_id:
         return True, "", {}
     subscription = get_service_subscription(patient_id, service)
-    if subscription is None:
-        return True, "", {}
-    status = str(subscription.get("status", "active")).lower()
-    if status == "active":
-        return True, "", subscription
-    label = SERVICE_KEY_TO_LABEL.get(str(service).lower(), str(service))
-    message = (
-        f"The **{label}** service is currently **{status.title()}** for your "
-        "account. Contact your clinic or administrator to activate it, or "
-        "check your payment status."
-    )
-    return False, message, subscription
+    if subscription is not None:
+        status = str(subscription.get("status", "active")).lower()
+        if status == "active":
+            return True, "", subscription
+        label = SERVICE_KEY_TO_LABEL.get(str(service).lower(), str(service))
+        message = (
+            f"The **{label}** service is currently **{status.title()}** for your "
+            "account. Contact your clinic or administrator to activate it, or "
+            "check your payment status."
+        )
+        return False, message, subscription
+
+    if current_user_is_doctor():
+        limit = doctor_service_limit(service)
+        if limit is None:
+            return True, "", {}
+        usage = doctor_service_status(patient_id, service)
+        if usage["allowed"]:
+            remaining = usage["remaining"]
+            return True, f"Doctor trial: {remaining} free run(s) left out of {limit}.", {"doctor_trial": True, **usage}
+        label = SERVICE_KEY_TO_LABEL.get(str(service).lower(), str(service))
+        return False, (
+            f"Free doctor trial used ({usage['used']}/{limit}). "
+            f"Please pay to continue using **{label}**."
+        ), {"doctor_trial": True, **usage}
+
+    return True, "", {}
 
 
 # ---------------------------------------------------------
@@ -4120,9 +4268,15 @@ def login_page() -> None:
                         saved_other_type = clean_text(user.get("other_user_type", "")) if user else ""
 
                         # Existing accounts created before this update may have no saved type.
+                        # Clinic labels can differ slightly (for example "Clinic"
+                        # vs "Smart Clinic"), so treat them as the same role.
                         type_is_valid = (
                             not saved_user_type
                             or saved_user_type == login_user_type
+                            or (
+                                is_clinic_user_type(saved_user_type)
+                                and is_clinic_user_type(login_user_type)
+                            )
                         )
                         if login_user_type == "Others" and saved_user_type:
                             type_is_valid = (
@@ -4642,12 +4796,212 @@ def current_user_is_doctor() -> bool:
     ).casefold() == "doctor"
 
 
+def current_user_is_clinic() -> bool:
+    """Return True when the signed-in account is a clinic-style account."""
+    return is_clinic_user_type(
+        st.session_state.get("current_user", {}).get("user_type", "")
+    )
+
+
 def current_user_is_admin() -> bool:
     """Return True only when the signed-in account is registered as an admin."""
     return clean_text(
         st.session_state.get("current_user", {}).get("user_type", "")
     ).casefold() == "admin"
 
+
+
+ALLERGIES_REFERENCE_PATH = BASE_DIR / "general_diagnostics" / "reference_data" / "allergies.json"
+LAB_TESTS_REFERENCE_PATH = BASE_DIR / "general_diagnostics" / "reference_data" / "lab_tests.json"
+
+
+@st.cache_data(show_spinner=False)
+def load_allergy_reference_options() -> list[str]:
+    """Load allergy names from the reference list (sourced from sourses/Alergies.xlsx)."""
+    if not ALLERGIES_REFERENCE_PATH.exists():
+        return []
+    try:
+        data = json.loads(ALLERGIES_REFERENCE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if not isinstance(data, list):
+        return []
+    options: list[str] = []
+    seen: set[str] = set()
+    for item in data:
+        name = clean_text(item)
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        options.append(name)
+    return options
+
+
+@st.cache_data(show_spinner=False)
+def load_lab_test_reference_map() -> dict[str, list[str]]:
+    """Load exam/test names from the reference list (sourced from sourses/test.xlsx).
+    Results are not in the list; patient/attendant enters them manually."""
+    if not LAB_TESTS_REFERENCE_PATH.exists():
+        return {}
+    try:
+        data = json.loads(LAB_TESTS_REFERENCE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    cleaned: dict[str, list[str]] = {}
+    for exam, tests in data.items():
+        exam_name = clean_text(exam)
+        if not exam_name:
+            continue
+        names: list[str] = []
+        seen: set[str] = set()
+        if isinstance(tests, list):
+            for t in tests:
+                tname = clean_text(t)
+                if not tname or tname.casefold() in {"nan", "none"}:
+                    continue
+                key = tname.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                names.append(tname)
+        cleaned[exam_name] = names
+    return dict(sorted(cleaned.items(), key=lambda kv: kv[0].casefold()))
+
+
+def _read_lab_test_results_unlocked() -> dict:
+    LAB_TEST_RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if not LAB_TEST_RESULTS_FILE.is_file():
+        return {}
+    try:
+        records = json.loads(LAB_TEST_RESULTS_FILE.read_text(encoding="utf-8"))
+        return records if isinstance(records, dict) else {}
+    except Exception:
+        return {}
+
+
+def load_lab_test_results(user_id: str) -> dict[str, dict[str, dict[str, str]]]:
+    patient_key = clean_text(user_id)
+    if not patient_key:
+        return {}
+    with LAB_TEST_RESULTS_LOCK:
+        records = _read_lab_test_results_unlocked()
+        saved = records.get(patient_key, {})
+    if not isinstance(saved, dict):
+        return {}
+    out: dict[str, dict[str, dict[str, str]]] = {}
+    for exam, tests in saved.items():
+        exam_name = clean_text(exam)
+        if not exam_name or not isinstance(tests, dict):
+            continue
+        exam_out: dict[str, dict[str, str]] = {}
+        for test_name, payload in tests.items():
+            tname = clean_text(test_name)
+            if not tname:
+                continue
+            if isinstance(payload, dict):
+                val = clean_text(payload.get("value"))
+                updated_at = clean_text(payload.get("updated_at"))
+            else:
+                val = clean_text(payload)
+                updated_at = ""
+            if val:
+                exam_out[tname] = {"value": val, "updated_at": updated_at}
+        if exam_out:
+            out[exam_name] = dict(sorted(exam_out.items(), key=lambda kv: kv[0].casefold()))
+    return dict(sorted(out.items(), key=lambda kv: kv[0].casefold()))
+
+
+def save_lab_test_results(user_id: str, results: dict) -> None:
+    patient_key = clean_text(user_id)
+    if not patient_key:
+        raise ValueError("A valid signed-in user ID is required.")
+    clean_results: dict[str, dict[str, dict[str, str]]] = {}
+    for exam, tests in (results or {}).items():
+        exam_name = clean_text(exam)
+        if not exam_name or not isinstance(tests, dict):
+            continue
+        clean_tests: dict[str, dict[str, str]] = {}
+        for test_name, payload in tests.items():
+            tname = clean_text(test_name)
+            if not tname:
+                continue
+            if isinstance(payload, dict):
+                val = clean_text(payload.get("value"))
+                updated_at = clean_text(payload.get("updated_at"))
+            else:
+                val = clean_text(payload)
+                updated_at = ""
+            if val:
+                clean_tests[tname] = {
+                    "value": val,
+                    "updated_at": updated_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                }
+        if clean_tests:
+            clean_results[exam_name] = dict(sorted(clean_tests.items(), key=lambda kv: kv[0].casefold()))
+    with LAB_TEST_RESULTS_LOCK:
+        records = _read_lab_test_results_unlocked()
+        records[patient_key] = clean_results
+        tmp = LAB_TEST_RESULTS_FILE.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(LAB_TEST_RESULTS_FILE)
+
+
+def _split_allergy_entries(value: object) -> list[str]:
+    """Split a stored allergy string into individual entries."""
+    items: list[str] = []
+    seen: set[str] = set()
+    for raw in str(value or "").replace(";", ",").replace("\n", ",").split(","):
+        name = clean_text(raw)
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(name)
+    return items
+
+
+def _parse_saved_allergies(value: object, options: list[str]) -> tuple[list[str], str]:
+    """Split saved allergies into known selections and custom/other entries."""
+    option_lookup = {clean_text(option).casefold(): option for option in options}
+    selected: list[str] = []
+    other: list[str] = []
+    selected_seen: set[str] = set()
+    other_seen: set[str] = set()
+    for item in _split_allergy_entries(value):
+        key = item.casefold()
+        matched = option_lookup.get(key)
+        if matched:
+            if key not in selected_seen:
+                selected_seen.add(key)
+                selected.append(matched)
+            continue
+        if key not in other_seen:
+            other_seen.add(key)
+            other.append(item)
+    return selected, ", ".join(other)
+
+
+def _merge_allergy_values(selected_items: list[str], other_text: object) -> str:
+    """Combine selected allergies and custom entries into the stored string."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for raw in [*(selected_items or []), *str(other_text or "").replace(";", ",").split(",")]:
+        name = clean_text(raw)
+        if not name:
+            continue
+        key = name.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        merged.append(name)
+    return ", ".join(merged)
 
 
 def _medical_history_defaults() -> dict:
@@ -5366,6 +5720,12 @@ def medical_history_tab(user_id: str) -> None:
     if history.get("updated_at"):
         st.caption(f"Last updated: {history['updated_at']}")
 
+    allergy_options = load_allergy_reference_options()
+    selected_allergies_default, other_allergy_default = _parse_saved_allergies(
+        history.get("allergies", ""), allergy_options
+    )
+    selected_allergies_default = [a for a in selected_allergies_default if a in allergy_options]
+
     with st.form("medical_history_form", border=True, clear_on_submit=False):
         st.subheader("Medical History")
         left, right = st.columns(2, gap="large")
@@ -5389,12 +5749,21 @@ def medical_history_tab(user_id: str) -> None:
                 height=140,
                 placeholder="Event | Details | Date",
             )
-            allergies = st.text_area(
-                "Allergies",
-                value=history["allergies"],
-                height=140,
-                placeholder="Allergen | Reaction type | Reaction",
+            selected_allergies = st.multiselect(
+                "Allergies (select from list)",
+                options=allergy_options,
+                default=selected_allergies_default,
+                help="Select allergies from the list. You can also add any allergy not listed below.",
+                placeholder="Select allergies",
             )
+            other_allergy_text = st.text_input(
+                "Other allergy (if not in list)",
+                value=other_allergy_default,
+                placeholder="Type any other allergy, separated by commas",
+            )
+            allergies = _merge_allergy_values(selected_allergies, other_allergy_text)
+            if allergies:
+                st.caption("Saved allergies: " + allergies)
 
         second_left, second_right = st.columns(2, gap="large")
         with second_left:
@@ -5488,6 +5857,103 @@ def medical_history_tab(user_id: str) -> None:
             st.error("The medical history could not be saved.")
             with st.expander("Technical error"):
                 st.code(str(error))
+
+    st.markdown("---")
+    st.subheader("Lab / Test Results")
+    st.caption(
+        "Select an exam and test from the list. The list contains exam/test names only (no results). "
+        "The patient or attendant can enter the result manually."
+    )
+
+    lab_map = load_lab_test_reference_map()
+    saved_lab_results = load_lab_test_results(user_id)
+
+    if saved_lab_results:
+        with st.expander("Saved test results", expanded=True):
+            rows = []
+            for exam_name, tests in saved_lab_results.items():
+                for test_name, payload in tests.items():
+                    rows.append({
+                        "Exam": exam_name,
+                        "Test": test_name,
+                        "Result (manual)": clean_text((payload or {}).get("value")),
+                        "Updated": clean_text((payload or {}).get("updated_at")),
+                    })
+            if rows:
+                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+    exam_options = [""] + sorted(lab_map.keys())
+    selected_exam = st.selectbox(
+        "Exam / Panel",
+        options=exam_options,
+        key="mh_lab_exam",
+        help="Choose the exam/panel from the provided list.",
+    )
+    test_options = lab_map.get(selected_exam, []) if selected_exam else []
+    selected_tests = st.multiselect(
+        "Tests",
+        options=test_options,
+        key="mh_lab_tests",
+        help="Choose one or more tests. Then enter the result manually below.",
+        placeholder="Select test(s)",
+    )
+
+    if selected_exam and selected_tests:
+        st.markdown("**Enter result manually (patient/attendant):**")
+        new_values: dict[str, str] = {}
+        for tname in selected_tests:
+            existing = ((saved_lab_results.get(selected_exam) or {}).get(tname) or {}).get("value", "")
+            new_values[tname] = st.text_input(
+                f"Result for {tname}",
+                value=clean_text(existing),
+                key=f"mh_lab_val__{selected_exam}__{tname}",
+                placeholder="Enter result manually (e.g. 13.5, Positive, Normal)",
+            )
+
+        c_save, c_clear = st.columns([2, 1])
+        with c_save:
+            if st.button("Save test results", key="mh_save_lab_results", type="primary", use_container_width=True):
+                to_save = load_lab_test_results(user_id)
+                exam_bucket = to_save.setdefault(selected_exam, {})
+                saved_count = 0
+                for tname, val in new_values.items():
+                    v = clean_text(val)
+                    if not v:
+                        continue
+                    exam_bucket[tname] = {
+                        "value": v,
+                        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    }
+                    saved_count += 1
+                if saved_count == 0:
+                    st.warning("Enter at least one result before saving.")
+                else:
+                    try:
+                        save_lab_test_results(user_id, to_save)
+                        st.success(f"Saved {saved_count} test result(s).")
+                        st.rerun()
+                    except Exception as e:
+                        st.error("Could not save test results.")
+                        st.code(str(e))
+        with c_clear:
+            if st.button("Clear selected test results", key="mh_clear_lab_results", use_container_width=True):
+                to_save = load_lab_test_results(user_id)
+                exam_bucket = to_save.get(selected_exam, {})
+                for tname in selected_tests:
+                    exam_bucket.pop(tname, None)
+                if exam_bucket:
+                    to_save[selected_exam] = exam_bucket
+                else:
+                    to_save.pop(selected_exam, None)
+                try:
+                    save_lab_test_results(user_id, to_save)
+                    st.success("Selected test results cleared.")
+                    st.rerun()
+                except Exception as e:
+                    st.error("Could not clear test results.")
+                    st.code(str(e))
+    elif selected_exam:
+        st.info("Select one or more tests to enter results.")
 
 
 
@@ -5725,6 +6191,16 @@ def breast_cancer_diagnosis_page():
     import tempfile
     from PIL import Image
 
+    identity = logged_in_patient_identity()
+    allowed, message, subscription = service_access_allowed(str(identity["user_id"]), "breast_cancer")
+    if not allowed:
+        top_navigation("Breast Cancer Diagnosis")
+        if st.button("Back to Dashboard", key="bc_back_blocked", type="tertiary"):
+            st.session_state.active_page = "dashboard"
+            st.rerun()
+        render_payment_gate("breast_cancer", identity, subscription)
+        st.stop()
+
     st.markdown(
         """
         <style>
@@ -5864,6 +6340,13 @@ def breast_cancer_diagnosis_page():
             use_container_width=True,
             key="bc_predict",
         ):
+            if current_user_is_doctor() and not current_user_is_admin():
+                identity = logged_in_patient_identity()
+                access_ok, access_msg, _ = service_access_allowed(str(identity["user_id"]), "breast_cancer")
+                if not access_ok:
+                    st.error(access_msg)
+                    st.stop()
+                record_service_usage(str(identity["user_id"]), "breast_cancer")
             with st.spinner("Model is analyzing the image..."):
                 predicted_class, probabilities = predict_breast_cancer(
                     model_bundle,
@@ -6180,11 +6663,70 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
     user_type = clean_text(info.get("user_type")) or "Patient"
     pmdc_no = clean_text(info.get("pmdc_no"))
     specialty = clean_text(info.get("specialty"))
+    clinic_name = clean_text(info.get("clinic_name"))
+    owner_name = clean_text(info.get("owner_name"))
+    clinic_registration_no = clean_text(info.get("clinic_registration_no"))
+    clinic_type = clean_text(info.get("clinic_type"))
+    clinic_services = clean_text(info.get("clinic_services"))
+    clinic_doctors_count = clean_text(info.get("clinic_doctors_count"))
     is_doctor = user_type.casefold() == "doctor"
+    is_clinic = is_clinic_user_type(user_type)
 
-    st.success(f"Your {('doctor' if is_doctor else 'patient')} request has been submitted.")
+    st.success(
+        f"Your {('clinic' if is_clinic else 'doctor' if is_doctor else 'patient')} "
+        "request has been submitted."
+    )
     st.markdown(f"**Reference:** `{request_id}`")
-    st.caption("Save this reference. The clinic uses it to find your request.")
+    st.caption(
+        "Save this reference. IHS uses it to find your request."
+        if is_clinic
+        else "Save this reference. The clinic uses it to find your request."
+    )
+
+    if is_clinic:
+        st.info(
+            f"**Request received.** Your reference is `{request_id}`. Save it; IHS needs it "
+            "to verify your clinic details.\n\n"
+            "**Next step:** IHS checks the clinic registration and owner CNIC, then creates "
+            "your clinic login. Clinics join free on trial. Your Clinic ID (starts with "
+            "**C-**), username and temporary password are sent on WhatsApp."
+        )
+        st.markdown(
+            f"""
+            <div style="border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px;
+                        background:#ffffff; font-size:0.8rem; color:#0f172a; line-height:1.6; margin-bottom:10px;">
+              <b>Clinic:</b> {html.escape(clinic_name or '-')} &nbsp;|&nbsp; <b>Type:</b> {html.escape(clinic_type or '-')}<br/>
+              <b>Owner:</b> {html.escape(owner_name or full_name or '-')} &nbsp;|&nbsp; <b>CNIC:</b> {html.escape(cnic or '-')}<br/>
+              <b>Registration no.:</b> {html.escape(clinic_registration_no or '-')}<br/>
+              <b>Services:</b> {html.escape(clinic_services or '-')}<br/>
+              <b>Doctors:</b> {html.escape(clinic_doctors_count or '-')} &nbsp;|&nbsp;
+              <b>WhatsApp / phone:</b> {html.escape(phone or '-')}<br/>
+              <b>Email:</b> {html.escape(email or '-')} &nbsp;|&nbsp; <b>Address:</b> {html.escape(address or '-')}<br/>
+              <b>Preferred username:</b> {html.escape(username or '-')}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        admin_message = (
+            "Assalamualaikum, new clinic signup request on IHS:\n"
+            f"Reference: {request_id}\n"
+            f"Clinic: {clinic_name or '-'} ({clinic_type or '-'})\n"
+            f"Owner: {owner_name or full_name or '-'}\n"
+            f"Owner CNIC: {cnic or '-'}\n"
+            f"Registration no.: {clinic_registration_no or '-'}\n"
+            f"Services: {clinic_services or '-'}\n"
+            f"Doctors: {clinic_doctors_count or '-'}\n"
+            f"WhatsApp / phone: {phone or '-'}\n"
+            f"Email: {email or '-'}\n"
+            f"Address: {address or '-'}\n"
+            f"Preferred username: {username or '-'}\n"
+            "Please verify the clinic and create the clinic login."
+        )
+        st.link_button("Send my details to IHS on WhatsApp", _wa_link(admin_message), use_container_width=True)
+        if st.button("Close", key=f"{prefix}_close_clinic_request", use_container_width=True):
+            st.session_state[f"{prefix}_request_dialog_open"] = False
+            st.rerun()
+        return
 
     if is_doctor:
         if specialty:
@@ -6254,11 +6796,11 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
 
 
 def render_public_patient_registration(prefix: str = "public_patient") -> None:
-    """Public signup: collect details + receipt; the admin creates the login later.
+    """Public signup for a patient, doctor or clinic request.
 
-    No account is created here. The request (with all patient details) is saved
-    in the RegistrationRequests sheet, the patient gets a reference, and the
-    clinic creates the account only after verifying the Rs. 280 payment.
+    No account is created here. The request is saved in the RegistrationRequests
+    sheet and IHS creates the login after the right check: Rs. 280 payment for
+    patients, PMDC for doctors, or clinic registration and owner CNIC.
     """
     state_key = _registration_request_state_key(prefix)
     dialog_open_key = f"{prefix}_request_dialog_open"
@@ -6336,17 +6878,21 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
     )
     signup_role = st.selectbox(
         "Register as *",
-        ["Patient", "Doctor"],
+        ["Patient", "Doctor", PUBLIC_CLINIC_SIGNUP_ROLE],
         key=f"{prefix}_role",
-        help="Patients pay the one-time registration fee; doctors join free.",
+        help="Patients pay Rs. 280 once; doctors and clinics join free on trial.",
     )
+    is_clinic_signup = signup_role == PUBLIC_CLINIC_SIGNUP_ROLE
     is_doctor_signup = signup_role == "Doctor"
-    role_title = "doctor account" if is_doctor_signup else "patient account"
-    role_subtitle = (
-        "The clinic verifies your PMDC No. and creates your doctor login"
-        if is_doctor_signup
-        else "The clinic creates your login after verifying the payment"
-    )
+    if is_clinic_signup:
+        role_title = "clinic account"
+        role_subtitle = "IHS verifies your clinic registration and owner CNIC before creating the login"
+    elif is_doctor_signup:
+        role_title = "doctor account"
+        role_subtitle = "The clinic verifies your PMDC No. and creates your doctor login"
+    else:
+        role_title = "patient account"
+        role_subtitle = "The clinic creates your login after verifying the payment"
     st.markdown(
         f"""
         <div style="display:flex; align-items:center; gap:10px; margin:14px 0 2px 0;">
@@ -6365,7 +6911,27 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         """,
         unsafe_allow_html=True,
     )
-    if is_doctor_signup:
+    if is_clinic_signup:
+        st.markdown(
+            """
+            <div style="border:1px solid #c7d2fe; border-radius:12px; padding:11px 13px;
+                        background:#eef2ff; margin:8px 0 4px 0; font-size:0.8rem;
+                        color:#312e81; line-height:1.6;">
+              <b>What you need for a clinic signup</b><br/>
+              Required: clinic name, type and registration / licence number<br/>
+              Required: owner full name and owner CNIC<br/>
+              Required: clinic WhatsApp / phone and email<br/>
+              Required: clinic address / city, services and number of doctors<br/>
+              Required: a preferred username (IHS can adjust it if it is taken)
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "Clinics join free on trial. IHS checks the registration and owner CNIC "
+            "before creating a Clinic ID (starts with C-)."
+        )
+    elif is_doctor_signup:
         st.caption(
             "Doctors join free on trial. Fields marked * are required; the clinic "
             "verifies your PMDC No. before creating your login."
@@ -6377,49 +6943,66 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         )
 
     with st.form(f"{prefix}_details_form", border=False):
-        st.markdown(
-            '<div class="reg-section">Personal information</div>',
-            unsafe_allow_html=True,
-        )
+        if is_clinic_signup:
+            st.markdown(
+                '<div class="reg-section">Owner information</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                '<div class="reg-section">Personal information</div>',
+                unsafe_allow_html=True,
+            )
+
         full_name = st.text_input(
-            "Full name *",
-            placeholder="As written on your CNIC",
+            "Owner full name *" if is_clinic_signup else "Full name *",
+            placeholder=(
+                "Name as written on the owner CNIC"
+                if is_clinic_signup
+                else "As written on your CNIC"
+            ),
             key=f"{prefix}_full_name",
         )
         cnic_id = st.text_input(
-            "CNIC number *",
+            "Owner CNIC number *" if is_clinic_signup else "CNIC number *",
             placeholder="12345-1234567-1",
             max_chars=15,
             help="13-digit CNIC in the format 12345-1234567-1.",
             key=f"{prefix}_cnic",
         )
         phone = st.text_input(
-            "WhatsApp / phone number *",
+            ("Clinic WhatsApp / phone number *" if is_clinic_signup else "WhatsApp / phone number *"),
             placeholder="+92 300 1234567",
-            help="The clinic confirms your registration on this number.",
+            help="IHS confirms the request and sends the login details on this number.",
             key=f"{prefix}_phone",
         )
-        dob_col, gender_col = st.columns([1.15, 1])
-        with dob_col:
-            date_of_birth = st.date_input(
-                "Date of birth *",
-                value=datetime(2000, 1, 1).date(),
-                min_value=datetime(1900, 1, 1).date(),
-                max_value=datetime.now().date(),
-                key=f"{prefix}_dob",
-            )
-        with gender_col:
-            gender = st.selectbox(
-                "Gender *",
-                ["Male", "Female", "Other", "Prefer not to say"],
-                key=f"{prefix}_gender",
-            )
+
+        date_of_birth = None
+        gender = "Prefer not to say"
+        if not is_clinic_signup:
+            dob_col, gender_col = st.columns([1.15, 1])
+            with dob_col:
+                date_of_birth = st.date_input(
+                    "Date of birth *",
+                    value=datetime(2000, 1, 1).date(),
+                    min_value=datetime(1900, 1, 1).date(),
+                    max_value=datetime.now().date(),
+                    key=f"{prefix}_dob",
+                )
+            with gender_col:
+                gender = st.selectbox(
+                    "Gender *",
+                    ["Male", "Female", "Other", "Prefer not to say"],
+                    key=f"{prefix}_gender",
+                )
+
         email = st.text_input(
-            "Email *",
+            "Clinic email *" if is_clinic_signup else "Email *",
             placeholder="name@example.com",
-            help="Used by the clinic to create your login.",
+            help="Used by IHS to create and confirm your login.",
             key=f"{prefix}_email",
         )
+
         doctor_pmdc = ""
         doctor_specialty = ""
         if is_doctor_signup:
@@ -6435,14 +7018,58 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
                 key=f"{prefix}_doctor_specialty",
                 help="This will be shown when patients book a doctor.",
             )
+
+        clinic_name = ""
+        clinic_type = ""
+        clinic_registration_no = ""
+        clinic_services = ""
+        clinic_doctors_count = ""
+        if is_clinic_signup:
+            st.markdown(
+                '<div class="reg-section">Clinic information</div>',
+                unsafe_allow_html=True,
+            )
+            clinic_name = st.text_input(
+                "Clinic name *",
+                placeholder="e.g. City Care Clinic",
+                key=f"{prefix}_clinic_name",
+            )
+            clinic_type_col, clinic_reg_col = st.columns([1, 1])
+            with clinic_type_col:
+                clinic_type = st.selectbox(
+                    "Clinic type *",
+                    CLINIC_TYPE_OPTIONS,
+                    key=f"{prefix}_clinic_type",
+                )
+            with clinic_reg_col:
+                clinic_registration_no = st.text_input(
+                    "Registration / licence no. *",
+                    placeholder="Clinic registration number",
+                    key=f"{prefix}_clinic_reg_no",
+                )
+            clinic_services = st.text_input(
+                "Services you offer *",
+                placeholder="e.g. General OPD, lab, pharmacy, tele-consultation",
+                key=f"{prefix}_clinic_services",
+            )
+            clinic_doctors_count = st.text_input(
+                "Number of doctors *",
+                placeholder="e.g. 4",
+                key=f"{prefix}_clinic_doctors_count",
+            )
+
         address = st.text_input(
-            "Address / city",
-            placeholder="City, area, full address (optional)",
+            "Clinic address / city *" if is_clinic_signup else "Address / city",
+            placeholder=(
+                "Full clinic address and city"
+                if is_clinic_signup
+                else "City, area, full address (optional)"
+            ),
             key=f"{prefix}_address",
         )
-        if is_doctor_signup:
-            blood_group = "Unknown"
-        else:
+
+        blood_group = "Unknown"
+        if not is_doctor_signup and not is_clinic_signup:
             blood_group = st.selectbox(
                 "Blood group",
                 ["Unknown", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"],
@@ -6455,22 +7082,26 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         )
         username = st.text_input(
             "Preferred username",
-            placeholder="e.g. ahmed_101",
-            help="3-30 characters. The clinic may adjust it if it is already taken.",
+            placeholder="e.g. city_care_clinic",
+            help="3-30 characters. IHS may adjust it if it is already taken.",
             key=f"{prefix}_username",
+        )
+        verification_text = (
+            "IHS verifies your clinic registration"
+            if is_clinic_signup
+            else "the clinic verifies your PMDC No."
+            if is_doctor_signup
+            else "the clinic verifies your Rs. 280 payment"
         )
         st.caption(
             "Your login and a temporary password are sent on WhatsApp after "
-            + (
-                "the clinic verifies your PMDC No."
-                if is_doctor_signup
-                else "the clinic verifies your Rs. 280 payment."
-            )
+            + verification_text
+            + "."
         )
 
         emergency_name = ""
         emergency_phone = ""
-        if not is_doctor_signup:
+        if not is_doctor_signup and not is_clinic_signup:
             st.markdown(
                 '<div class="reg-section">Emergency contact <span style="text-transform:none; '
                 'letter-spacing:0; font-weight:600; color:#94a3b8;">(optional)</span></div>',
@@ -6487,8 +7118,14 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
                 )
 
         st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
+        if is_clinic_signup:
+            submit_label = "Submit clinic request"
+        elif is_doctor_signup:
+            submit_label = "Submit doctor request"
+        else:
+            submit_label = "Submit registration request"
         submitted = st.form_submit_button(
-            "Submit doctor request" if is_doctor_signup else "Submit registration request",
+            submit_label,
             use_container_width=True,
             type="primary",
         )
@@ -6497,24 +7134,39 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         return
 
     username_clean = normalize_username(username)
-    if not all([full_name.strip(), phone.strip(), email.strip()]):
-        st.warning("Please complete every field marked *.")
-        return
-    if not is_doctor_signup and not cnic_id.strip():
+    if not all([full_name.strip(), cnic_id.strip(), phone.strip(), email.strip()]):
         st.warning("Please complete every field marked *.")
         return
     if cnic_id.strip() and not re.fullmatch(r"\d{5}-\d{7}-\d", cnic_id.strip()):
         st.warning("CNIC must use the format 12345-1234567-1.")
         return
-    if is_doctor_signup and not normalize_pmdc(doctor_pmdc):
-        st.warning("PMDC No. is required for a doctor request.")
-        return
-    if is_doctor_signup and not clean_text(doctor_specialty):
-        st.warning("Specialty is required for a doctor request.")
-        return
-    if is_doctor_signup and find_user_by_pmdc(normalize_pmdc(doctor_pmdc)):
-        st.error("A doctor account already exists for this PMDC No.")
-        return
+
+    if is_clinic_signup:
+        clinic_required = [
+            clinic_name.strip(),
+            clinic_type.strip(),
+            clinic_registration_no.strip(),
+            clinic_services.strip(),
+            clinic_doctors_count.strip(),
+            address.strip(),
+        ]
+        if not all(clinic_required):
+            st.warning("Please complete every clinic field marked *.")
+            return
+        if not re.fullmatch(r"\d+", clinic_doctors_count.strip()):
+            st.warning("Number of doctors must be a whole number.")
+            return
+    if is_doctor_signup:
+        if not normalize_pmdc(doctor_pmdc):
+            st.warning("PMDC No. is required for a doctor request.")
+            return
+        if not clean_text(doctor_specialty):
+            st.warning("Specialty is required for a doctor request.")
+            return
+        if find_user_by_pmdc(normalize_pmdc(doctor_pmdc)):
+            st.error("A doctor account already exists for this PMDC No.")
+            return
+
     phone_digits = "".join(ch for ch in phone if ch.isdigit())
     if len(phone_digits) < 10:
         st.warning("Enter a valid WhatsApp / phone number with country code.")
@@ -6526,12 +7178,20 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         st.warning("Username must be 3-30 characters (letters, numbers, _, . or -).")
         return
 
-    today = datetime.now().date()
-    age = (
-        today.year
-        - date_of_birth.year
-        - ((today.month, today.day) < (date_of_birth.month, date_of_birth.day))
-    )
+    if is_clinic_signup:
+        date_of_birth_value = ""
+        age_value = ""
+        gender_value = "Prefer not to say"
+    else:
+        today = datetime.now().date()
+        date_of_birth_value = date_of_birth.isoformat()
+        age_value = str(
+            today.year
+            - date_of_birth.year
+            - ((today.month, today.day) < (date_of_birth.month, date_of_birth.day))
+        )
+        gender_value = gender
+
     try:
         request_id = create_registration_request(
             {
@@ -6539,17 +7199,23 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
                 "cnic": cnic_id.strip(),
                 "phone": phone.strip(),
                 "email": email.strip(),
-                "date_of_birth": date_of_birth.isoformat(),
-                "age": str(age),
-                "gender": gender,
+                "date_of_birth": date_of_birth_value,
+                "age": age_value,
+                "gender": gender_value,
                 "address": address.strip(),
-                "blood_group": blood_group,
+                "blood_group": "Unknown" if is_doctor_signup or is_clinic_signup else blood_group,
                 "emergency_contact_name": emergency_name.strip(),
                 "emergency_contact_phone": emergency_phone.strip(),
                 "preferred_username": username_clean,
                 "user_type": signup_role,
                 "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
                 "specialty": clean_text(doctor_specialty) if is_doctor_signup else "",
+                "clinic_name": clinic_name.strip() if is_clinic_signup else "",
+                "owner_name": full_name.strip() if is_clinic_signup else "",
+                "clinic_registration_no": clinic_registration_no.strip() if is_clinic_signup else "",
+                "clinic_type": clinic_type.strip() if is_clinic_signup else "",
+                "clinic_services": clinic_services.strip() if is_clinic_signup else "",
+                "clinic_doctors_count": clinic_doctors_count.strip() if is_clinic_signup else "",
             }
         )
     except Exception as error:
@@ -6564,10 +7230,10 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "phone": phone.strip(),
         "email": email.strip(),
         "cnic": cnic_id.strip(),
-        "date_of_birth": date_of_birth.isoformat(),
-        "age": str(age),
-        "gender": gender,
-        "blood_group": blood_group,
+        "date_of_birth": date_of_birth_value,
+        "age": age_value,
+        "gender": gender_value,
+        "blood_group": "Unknown" if is_doctor_signup or is_clinic_signup else blood_group,
         "address": address.strip(),
         "emergency_name": emergency_name.strip(),
         "emergency_phone": emergency_phone.strip(),
@@ -6575,6 +7241,12 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "user_type": signup_role,
         "pmdc_no": normalize_pmdc(doctor_pmdc) if is_doctor_signup else "",
         "specialty": clean_text(doctor_specialty) if is_doctor_signup else "",
+        "clinic_name": clinic_name.strip() if is_clinic_signup else "",
+        "owner_name": full_name.strip() if is_clinic_signup else "",
+        "clinic_registration_no": clinic_registration_no.strip() if is_clinic_signup else "",
+        "clinic_type": clinic_type.strip() if is_clinic_signup else "",
+        "clinic_services": clinic_services.strip() if is_clinic_signup else "",
+        "clinic_doctors_count": clinic_doctors_count.strip() if is_clinic_signup else "",
     }
     st.session_state[f"{prefix}_request_dialog_open"] = True
     st.rerun()
@@ -7329,7 +8001,9 @@ def _approve_one_registration_request(
     if not request_id or not row_number:
         raise ValueError("This request could not be identified. Please refresh and try again.")
 
-    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
+    request_user_type = clean_text(row.get("user_type"))
+    is_doctor = request_user_type.casefold() == "doctor"
+    is_clinic = is_clinic_user_type(request_user_type)
     pmdc_no = normalize_pmdc(clean_text(row.get("pmdc_no")))
     if is_doctor:
         if not pmdc_no:
@@ -7338,13 +8012,13 @@ def _approve_one_registration_request(
             )
         if find_user_by_pmdc(pmdc_no):
             raise ValueError(f"A doctor account already exists for PMDC {pmdc_no}.")
-    elif not receipt_value and not whatsapp_verified:
+    elif not is_clinic and not receipt_value and not whatsapp_verified:
         raise ValueError(
             "Verify the bank transfer first; upload a receipt or confirm the "
             "WhatsApp payment above."
         )
 
-    if not is_doctor and not receipt_value:
+    if not is_doctor and not is_clinic and not receipt_value:
         note = (
             "Payment verified on WhatsApp by admin. "
             f"Reference: {whatsapp_ref or 'confirmed by admin'}"
@@ -7357,21 +8031,39 @@ def _approve_one_registration_request(
         ):
             raise RuntimeError("The verification note could not be saved.")
 
+    if is_clinic:
+        stored_user_type = clean_text(row.get("clinic_type"))
+        if (
+            not stored_user_type
+            or stored_user_type not in USER_TYPE_OPTIONS
+            or not is_clinic_user_type(stored_user_type)
+        ):
+            stored_user_type = "Smart Clinic"
+    else:
+        stored_user_type = "Doctor" if is_doctor else "Patient"
+
     requested_username = clean_text(row.get("preferred_username"))
     if requested_username:
         username = requested_username
+    elif is_clinic:
+        username = f"clinic{re.sub(r'[^0-9]', '', request_id)[-6:]}"
     elif is_doctor:
         username = f"doctor{re.sub(r'[^0-9]', '', request_id)[-6:]}"
     else:
         username = f"patient{re.sub(r'[^0-9]', '', request_id)[-6:]}"
     temp_password = secrets.token_urlsafe(6)
 
+    requester_name = clean_text(row.get("full_name"))
+    clinic_name_value = clean_text(row.get("clinic_name"))
+    owner_name_value = clean_text(row.get("owner_name")) or requester_name
+    account_name = clinic_name_value if is_clinic else requester_name
+
     user = create_user(
-        clean_text(row.get("full_name")) or ("Doctor" if is_doctor else "Patient"),
+        account_name or ("Clinic" if is_clinic else "Doctor" if is_doctor else "Patient"),
         clean_text(row.get("email")),
         username,
         temp_password,
-        "Doctor" if is_doctor else "Patient",
+        stored_user_type,
         clean_text(row.get("gender")) or "Prefer not to say",
         profile={
             "age": clean_text(row.get("age")),
@@ -7385,16 +8077,22 @@ def _approve_one_registration_request(
             "pmdc_no": pmdc_no if is_doctor else "",
             "clinic_id": DEFAULT_CLINIC_ID,
             "specialty": clean_text(row.get("specialty")) if is_doctor else "",
+            "clinic_name": clinic_name_value if is_clinic else "",
+            "owner_name": owner_name_value if is_clinic else "",
+            "clinic_registration_no": clean_text(row.get("clinic_registration_no")) if is_clinic else "",
+            "clinic_type": clean_text(row.get("clinic_type")) if is_clinic else "",
+            "clinic_services": clean_text(row.get("clinic_services")) if is_clinic else "",
+            "clinic_doctors_count": clean_text(row.get("clinic_doctors_count")) if is_clinic else "",
         },
     )
     user_id = clean_text(user.get("user_id"))
     if not user_id:
         raise RuntimeError("The account could not be created.")
 
-    if not is_doctor:
+    if not is_doctor and not is_clinic:
         upsert_service_subscription(
             patient_id=user_id,
-            patient_name=clean_text(row.get("full_name")),
+            patient_name=requester_name,
             service="registration",
             status="active",
             amount="280",
@@ -7418,12 +8116,30 @@ def _approve_one_registration_request(
             f"Refresh and check request {request_id} before approving it again."
         )
 
-    full_name = clean_text(row.get("full_name"))
     phone_number = "".join(ch for ch in clean_text(row.get("phone")) if ch.isdigit())
+
+    if is_clinic:
+        credentials_message = (
+            f"Assalamualaikum {owner_name_value}, your IHS clinic account is ready.\n"
+            f"Clinic: {clinic_name_value}\n"
+            f"Clinic ID: {user_id}\n"
+            f"Owner: {owner_name_value}\n"
+            f"Username: {username}\n"
+            f"Temporary password: {temp_password}\n"
+            "Please log in and change your password. JazakAllah."
+        )
+        return {
+            "message": (
+                f"Approved **{request_id}** - clinic account created. "
+                f"Clinic ID: **{user_id}** - Username: **{username}** - "
+                f"Temporary password: **{temp_password}**"
+            ),
+            "wa_url": f"https://wa.me/{phone_number}?text={urllib.parse.quote(credentials_message)}",
+        }
 
     if is_doctor:
         credentials_message = (
-            f"Assalamualaikum {full_name}, your IHS doctor account is ready.\n"
+            f"Assalamualaikum {requester_name}, your IHS doctor account is ready.\n"
             f"Doctor ID: {user_id}\n"
             f"PMDC No.: {pmdc_no}\n"
             f"Username: {username}\n"
@@ -7432,15 +8148,15 @@ def _approve_one_registration_request(
         )
         return {
             "message": (
-                f"Approved **{request_id}** — doctor account created. "
-                f"Doctor ID: **{user_id}** · Username: **{username}** · "
+                f"Approved **{request_id}** - doctor account created. "
+                f"Doctor ID: **{user_id}** - Username: **{username}** - "
                 f"Temporary password: **{temp_password}**"
             ),
             "wa_url": f"https://wa.me/{phone_number}?text={urllib.parse.quote(credentials_message)}",
         }
 
     credentials_message = (
-        f"Assalamualaikum {full_name}, your IHS patient account is ready.\n"
+        f"Assalamualaikum {requester_name}, your IHS patient account is ready.\n"
         f"Patient ID: {user_id}\n"
         f"Username: {username}\n"
         f"Temporary password: {temp_password}\n"
@@ -7448,8 +8164,8 @@ def _approve_one_registration_request(
     )
     return {
         "message": (
-            f"Approved **{request_id}** — the patient is now in Patient Records. "
-            f"Patient ID: **{user_id}** · Username: **{username}** · "
+            f"Approved **{request_id}** - the patient is now in Patient Records. "
+            f"Patient ID: **{user_id}** - Username: **{username}** - "
             f"Temporary password: **{temp_password}**"
         ),
         "wa_url": f"https://wa.me/{phone_number}?text={urllib.parse.quote(credentials_message)}",
@@ -7615,6 +8331,11 @@ _REQUEST_TABLES_CSS = """
         color: #4338ca;
         background: #eef2ff;
         border-color: #c7d2fe;
+    }
+    div[class*="st-key-req_row_"] .req-pill-clinic {
+        color: #047857;
+        background: #ecfdf5;
+        border-color: #a7f3d0;
     }
     div[class*="st-key-req_row_"] .req-pill-ok {
         color: #047857;
@@ -7835,11 +8556,22 @@ def _registration_approve_dialog(
     row: dict[str, object], receipt_value: str, request_id: str, name: str
 ) -> None:
     """Confirm approval (with optional WhatsApp payment check) in a popup."""
-    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
-    if is_doctor:
+    request_user_type = clean_text(row.get("user_type"))
+    is_doctor = request_user_type.casefold() == "doctor"
+    is_clinic = is_clinic_user_type(request_user_type)
+    if is_clinic:
+        clinic = clean_text(row.get("clinic_name")) or "this clinic"
+        st.markdown(f"Create the clinic login for **{clinic}**?")
+        st.caption(
+            f"Request `{request_id}` - owner {name} - "
+            f"{clean_text(row.get('clinic_type')) or 'clinic'}. A Clinic ID "
+            "(starts with C-), username and temporary password are generated "
+            "automatically. Clinics join free on trial."
+        )
+    elif is_doctor:
         st.markdown(f"Create the doctor account for **{name}**?")
         st.caption(
-            f"Request `{request_id}` · PMDC "
+            f"Request `{request_id}` - PMDC "
             f"{clean_text(row.get('pmdc_no')) or 'not provided'}. A Doctor ID, "
             "username and temporary password are generated automatically."
         )
@@ -7851,7 +8583,7 @@ def _registration_approve_dialog(
         )
     whatsapp_verified = False
     whatsapp_ref = ""
-    if not receipt_value and not is_doctor:
+    if not receipt_value and not is_doctor and not is_clinic:
         whatsapp_verified = st.checkbox(
             "Payment verified on WhatsApp",
             key=f"dlg_wa_verified_{request_id}",
@@ -7870,7 +8602,7 @@ def _registration_approve_dialog(
             st.rerun()
     with approve_col:
         if st.button(
-            "✅ Approve",
+            "Approve",
             key=f"dlg_confirm_approve_{request_id}",
             type="primary",
             use_container_width=True,
@@ -7889,8 +8621,8 @@ def _registration_approve_dialog(
                     st.warning(
                         "Google Sheets is temporarily rate-limited (quota exceeded). "
                         "Please wait about a minute, then click Approve again. "
-                        "If the account was already created, check Patient/Doctor "
-                        "Records before retrying."
+                        "If the account was already created, check Patient, Doctor "
+                        "or Clinic records before retrying."
                     )
                 else:
                     st.error(f"Request {request_id} could not be approved.")
@@ -7914,6 +8646,8 @@ def _registration_edit_dialog(
     notes_value = clean_text(row.get("notes"))
     if notes_value:
         st.caption(f"Patient note: {notes_value}")
+    request_user_type = clean_text(row.get("user_type"))
+    is_clinic = is_clinic_user_type(request_user_type)
 
     gender_options = [
         "Male",
@@ -8000,12 +8734,55 @@ def _registration_edit_dialog(
                 key=f"edit_address_{card_key}",
             )
             edit_pmdc = ""
-            if clean_text(row.get("user_type")).casefold() == "doctor":
+            if request_user_type.casefold() == "doctor":
                 edit_pmdc = st.text_input(
                     "PMDC No.",
                     value=clean_text(row.get("pmdc_no")),
                     key=f"edit_pmdc_{card_key}",
                 )
+
+        edit_clinic_name = ""
+        edit_clinic_type = ""
+        edit_clinic_reg_no = ""
+        edit_clinic_services = ""
+        edit_clinic_doctors_count = ""
+        if is_clinic:
+            st.markdown(
+                '<div class="reg-section">Clinic information</div>',
+                unsafe_allow_html=True,
+            )
+            edit_clinic_name = st.text_input(
+                "Clinic name",
+                value=clean_text(row.get("clinic_name")),
+                key=f"edit_clinic_name_{card_key}",
+            )
+            clinic_type_options = list(CLINIC_TYPE_OPTIONS)
+            current_clinic_type = clean_text(row.get("clinic_type"))
+            if current_clinic_type and current_clinic_type not in clinic_type_options:
+                clinic_type_options.append(current_clinic_type)
+            edit_clinic_type = st.selectbox(
+                "Clinic type",
+                clinic_type_options,
+                index=clinic_type_options.index(current_clinic_type)
+                if current_clinic_type in clinic_type_options
+                else 0,
+                key=f"edit_clinic_type_{card_key}",
+            )
+            edit_clinic_reg_no = st.text_input(
+                "Registration / licence no.",
+                value=clean_text(row.get("clinic_registration_no")),
+                key=f"edit_clinic_reg_no_{card_key}",
+            )
+            edit_clinic_services = st.text_input(
+                "Services",
+                value=clean_text(row.get("clinic_services")),
+                key=f"edit_clinic_services_{card_key}",
+            )
+            edit_clinic_doctors_count = st.text_input(
+                "Number of doctors",
+                value=clean_text(row.get("clinic_doctors_count")),
+                key=f"edit_clinic_doctors_count_{card_key}",
+            )
 
         edit_em_left, edit_em_right = st.columns(2)
         with edit_em_left:
@@ -8030,6 +8807,15 @@ def _registration_edit_dialog(
     if edit_saved:
         if not edit_name.strip() or not edit_phone.strip():
             st.warning("Full name and phone are required.")
+        elif is_clinic and not all(
+            [
+                edit_clinic_name.strip(),
+                edit_clinic_reg_no.strip(),
+                edit_clinic_services.strip(),
+                edit_clinic_doctors_count.strip(),
+            ]
+        ):
+            st.warning("Clinic name, registration number, services and doctor count are required.")
         elif edit_email.strip() and not valid_email(edit_email):
             st.warning("Enter a valid email address.")
         else:
@@ -8057,6 +8843,12 @@ def _registration_edit_dialog(
                 emergency_contact_phone=edit_emergency_phone.strip(),
                 preferred_username=normalized_edit_username,
                 pmdc_no=normalize_pmdc(edit_pmdc),
+                clinic_name=edit_clinic_name.strip(),
+                owner_name=edit_name.strip() if is_clinic else "",
+                clinic_registration_no=edit_clinic_reg_no.strip(),
+                clinic_type=edit_clinic_type.strip(),
+                clinic_services=edit_clinic_services.strip(),
+                clinic_doctors_count=edit_clinic_doctors_count.strip(),
             ):
                 st.session_state["admin_action_notice"] = (
                     f"Updated request {request_id}."
@@ -8081,8 +8873,13 @@ def _render_registration_table_row(row: dict[str, object]) -> None:
     )
     name = clean_text(row.get("full_name")) or "Unnamed requester"
     created = clean_text(row.get("created_at")) or "N/A"
-    is_doctor = clean_text(row.get("user_type")).casefold() == "doctor"
+    request_user_type = clean_text(row.get("user_type"))
+    is_doctor = request_user_type.casefold() == "doctor"
+    is_clinic = is_clinic_user_type(request_user_type)
     pmdc = clean_text(row.get("pmdc_no"))
+    clinic_name_value = clean_text(row.get("clinic_name"))
+    clinic_registration_no = clean_text(row.get("clinic_registration_no"))
+    clinic_doctors_count = clean_text(row.get("clinic_doctors_count"))
     receipt_value = clean_text(row.get("receipt_file"))
     receipt_path = BASE_DIR / receipt_value if receipt_value else None
     receipt_ready = bool(receipt_path and receipt_path.is_file())
@@ -8112,14 +8909,20 @@ def _render_registration_table_row(row: dict[str, object]) -> None:
         cells = st.columns(_REGISTRATION_COLUMN_WEIGHTS, vertical_alignment="center")
 
         with cells[0]:
-            requester_pill = (
-                '<span class="req-pill req-pill-doc">DOCTOR</span>'
-                if is_doctor
-                else '<span class="req-pill">PENDING</span>'
-            )
-            requester_sub = f"{html.escape(request_id)} · {html.escape(created)}"
-            if is_doctor and pmdc:
-                requester_sub += f" · PMDC {html.escape(pmdc)}"
+            if is_clinic:
+                requester_pill = '<span class="req-pill req-pill-clinic">CLINIC</span>'
+            elif is_doctor:
+                requester_pill = '<span class="req-pill req-pill-doc">DOCTOR</span>'
+            else:
+                requester_pill = '<span class="req-pill">PENDING</span>'
+            requester_sub = f"{html.escape(request_id)} | {html.escape(created)}"
+            if is_clinic:
+                if clinic_name_value:
+                    requester_sub += f" | {html.escape(clinic_name_value)}"
+                if clinic_registration_no:
+                    requester_sub += f" | Reg {html.escape(clinic_registration_no)}"
+            elif is_doctor and pmdc:
+                requester_sub += f" | PMDC {html.escape(pmdc)}"
             st.markdown(
                 _table_cell(
                     "Requester",
@@ -8137,21 +8940,41 @@ def _render_registration_table_row(row: dict[str, object]) -> None:
         with cells[2]:
             st.markdown(_table_cell("CNIC", value("cnic")), unsafe_allow_html=True)
         with cells[3]:
-            st.markdown(
-                _table_cell("Birth", value("date_of_birth"), html.escape(birth_extra or "—")),
-                unsafe_allow_html=True,
-            )
+            if is_clinic:
+                st.markdown(
+                    _table_cell(
+                        "Clinic type",
+                        value("clinic_type"),
+                        html.escape(
+                            f"{clinic_doctors_count} doctors" if clinic_doctors_count else "-"
+                        ),
+                    ),
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    _table_cell("Birth", value("date_of_birth"), html.escape(birth_extra or "-")),
+                    unsafe_allow_html=True,
+                )
         with cells[4]:
-            st.markdown(
-                _table_cell("Blood", value("blood_group")), unsafe_allow_html=True
-            )
+            if is_clinic:
+                st.markdown(
+                    _table_cell("Services", value("clinic_services")),
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    _table_cell("Blood", value("blood_group")), unsafe_allow_html=True
+                )
         with cells[5]:
+            if is_clinic and clinic_name_value:
+                address_sub = "Clinic: " + html.escape(clinic_name_value)
+            elif emergency:
+                address_sub = html.escape(emergency)
+            else:
+                address_sub = "-"
             st.markdown(
-                _table_cell(
-                    "Address",
-                    value("address"),
-                    f"🆘 {html.escape(emergency) if emergency else '—'}",
-                ),
+                _table_cell("Address", value("address"), address_sub),
                 unsafe_allow_html=True,
             )
         with cells[6]:
@@ -8208,13 +9031,13 @@ def _render_registration_table_row(row: dict[str, object]) -> None:
 
 
 def _render_registration_requests_tab() -> None:
-    """Review, correct and approve submitted patient registration requests."""
+    """Review, correct and approve patient, doctor and clinic requests."""
     st.markdown(_REQUEST_TABLES_CSS, unsafe_allow_html=True)
     st.subheader("Registration Requests")
     st.caption(
-        "New patient sign-ups wait here until you verify the payment. "
-        "Approving a request creates the patient login and moves it to the "
-        "Patient Records tab."
+        "New patient, doctor and clinic sign-ups wait here. Verify payment for "
+        "patients, PMDC for doctors, or clinic registration and owner CNIC for "
+        "clinics. Approval creates the login and sends it on WhatsApp."
     )
 
     requests = list_registration_requests()
@@ -8239,16 +9062,13 @@ def _render_registration_requests_tab() -> None:
     )
     count_line = f"**{len(pending)}** pending"
     if approved_count:
-        count_line += f" · {approved_count} approved (in Patient Records)"
+        count_line += f" · {approved_count} approved"
     if rejected_count:
         count_line += f" · {rejected_count} rejected"
     st.caption(count_line)
 
     if not pending:
-        st.success(
-            "No pending requests. Approved accounts are listed in the "
-            "Patient Records tab."
-        )
+        st.success("No pending requests. Approved accounts are ready for login.")
         return
 
     # Newest submissions first.
@@ -9024,7 +9844,7 @@ def admin_page() -> None:
             wa_url = clean_text(notice.get("wa_url"))
             if wa_url:
                 st.link_button(
-                    "📲 Send ID & password to patient on WhatsApp",
+                    "📲 Send ID & password on WhatsApp",
                     wa_url,
                     use_container_width=True,
                 )
@@ -9981,11 +10801,38 @@ def dashboard_page() -> None:
     )
 
     is_doctor = current_user_is_doctor()
+    is_clinic = current_user_is_clinic()
+
+    if is_clinic:
+        clinic_user = st.session_state.get("current_user", {}) or {}
+        clinic_label = clean_text(clinic_user.get("clinic_name")) or clean_text(
+            clinic_user.get("full_name")
+        )
+        st.markdown(
+            f"""
+            <div style="border:1px solid #a7f3d0; border-radius:14px; padding:14px 16px;
+                        background:#ecfdf5; margin:12px 0;">
+              <div style="font-size:1rem; font-weight:800; color:#065f46;">
+                {html.escape(clinic_label or "Clinic account")}
+              </div>
+              <div style="font-size:0.78rem; color:#047857; margin-top:4px; line-height:1.6;">
+                Clinic ID: <b>{html.escape(clean_text(clinic_user.get("user_id")))}</b>
+                &nbsp;|&nbsp; Type: {html.escape(clean_text(clinic_user.get("clinic_type")) or "-")}
+                &nbsp;|&nbsp; Owner: {html.escape(clean_text(clinic_user.get("owner_name")) or "-")}
+                &nbsp;|&nbsp; Doctors: {html.escape(clean_text(clinic_user.get("clinic_doctors_count")) or "-")}
+              </div>
+              <div style="font-size:0.75rem; color:#047857; margin-top:4px;">
+                Services: {html.escape(clean_text(clinic_user.get("clinic_services")) or "-")}
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
     # Signed clinics are visible to every signed-in user; patients additionally
     # get a check-in form for IHS, Smile Clinic and PHC Clinic.
     _render_signed_clinics_panel(for_doctor=is_doctor, key_prefix="dashboard")
-    if not is_doctor:
+    if not is_doctor and not is_clinic:
         _render_clinic_checkin_panel(st.session_state.get("current_user", {}) or {})
     st.markdown("---")
 
@@ -10023,24 +10870,48 @@ def dashboard_page() -> None:
     }
 
     def service_card_unlocked(service_key: str) -> bool:
-        if current_user_is_doctor() or current_user_is_admin():
+        if is_clinic or current_user_is_admin():
             return True
+        if is_doctor:
+            if service_key.casefold() in _active_services:
+                return True
+            usage = doctor_service_status(dashboard_patient_id, service_key)
+            return bool(usage["allowed"])
         return service_key.casefold() in _active_services
+
+    def doctor_trial_note(service_key: str) -> str:
+        if not is_doctor:
+            return ""
+        usage = doctor_service_status(dashboard_patient_id, service_key)
+        limit = usage.get("limit")
+        if limit is None:
+            return ""
+        if service_key.casefold() in _active_services:
+            return "Paid access active."
+        remaining = usage.get("remaining", 0)
+        used = usage.get("used", 0)
+        if remaining > 0:
+            return f"Doctor testing: {remaining} of {limit} free runs left."
+        return f"Free testing used ({used}/{limit}). Payment needed to continue."
 
     def service_pay_button(service_key: str) -> None:
         label, note, price, key = SERVICE_CARD_FEES[service_key]
+        if is_doctor:
+            usage = doctor_service_status(dashboard_patient_id, service_key)
+            if not usage["allowed"]:
+                note = f"Free trial finished ({usage['used']}/{usage['limit']} runs). Pay to continue."
         st.markdown(
             f"""<div style="margin-top:8px; padding:9px 10px; background:#fffbeb;
                         border:1px solid #fde68a; border-radius:10px;">
                   <div style="font-size:0.66rem; font-weight:800; letter-spacing:.06em;
-                              text-transform:uppercase; color:#92400e;">Locked &middot; pay to unlock</div>
+                              text-transform:uppercase; color:#92400e;">Locked &middot; payment needed</div>
                   <div style="font-size:1.2rem; font-weight:800; color:#0f172a; margin:2px 0;">Rs. {price:,}</div>
                   <div style="font-size:0.7rem; color:#78350f;">{note}</div>
                 </div>""",
             unsafe_allow_html=True,
         )
         if st.button(
-            "Pay to unlock",
+            "Pay to continue" if is_doctor else "Pay to unlock",
             key=f"pay_unlock_{service_key}",
             use_container_width=True,
             type="primary",
@@ -10052,19 +10923,23 @@ def dashboard_page() -> None:
     with first:
         if is_doctor:
             tool_card(
-                "🫀",
+                "??",
                 "Heart Disease Diagnosis",
                 "Enter cardiovascular health values for heart-disease risk analysis and support.",
                 ready=True,
                 icon_image=HEART_DISEASE_ICON_FILE,
             )
-            if st.button(
-                "Open Heart Disease Diagnosis",
-                key="open_heart_diagnosis_doctor",
-                use_container_width=True,
-            ):
-                st.session_state.active_page = "heart_disease_diagnosis"
-                st.rerun()
+            st.caption(doctor_trial_note("heart_disease"))
+            if service_card_unlocked("heart_disease"):
+                if st.button(
+                    "Open Heart Disease Diagnosis",
+                    key="open_heart_diagnosis_doctor",
+                    use_container_width=True,
+                ):
+                    st.session_state.active_page = "heart_disease_diagnosis"
+                    st.rerun()
+            else:
+                service_pay_button("heart_disease")
         else:
             tool_card(
                 "🫀",
@@ -10087,15 +10962,19 @@ def dashboard_page() -> None:
     with second:
         if is_doctor:
             tool_card(
-                "🫀",
+                "??",
                 "Brain Stroke Diagnosis",
                 "Analyze brain-stroke related clinical information and medical imaging findings.",
                 ready=True,
                 icon_image=BRAIN_STROKE_ICON_FILE,
             )
-            if st.button("Open Brain Stroke Diagnosis", key="open_stroke_doctor", use_container_width=True):
-                st.session_state.active_page = "brain_stroke_diagnosis"
-                st.rerun()
+            st.caption(doctor_trial_note("brain_stroke"))
+            if service_card_unlocked("brain_stroke"):
+                if st.button("Open Brain Stroke Diagnosis", key="open_stroke_doctor", use_container_width=True):
+                    st.session_state.active_page = "brain_stroke_diagnosis"
+                    st.rerun()
+            else:
+                service_pay_button("brain_stroke")
         else:
             tool_card(
                 "🫀",
@@ -10135,12 +11014,14 @@ def dashboard_page() -> None:
 
     def render_breast_cancer_card() -> None:
         tool_card(
-            "🎀",
+            "??",
             "Breast Cancer Diagnosis",
             "Analyze breast-cancer related clinical information and medical imaging findings.",
             ready=True,
             icon_image=BREAST_CANCER_ICON_FILE,
         )
+        if is_doctor:
+            st.caption(doctor_trial_note("breast_cancer"))
         button_key = "open_breast_cancer_doctor" if is_doctor else "open_breast_cancer_patient"
         if service_card_unlocked("breast_cancer"):
             if st.button("Open Breast Cancer Diagnosis", key=button_key, use_container_width=True):
@@ -10173,11 +11054,55 @@ def dashboard_page() -> None:
 
     def render_agentic_diagnostic_card() -> None:
         tool_card(
-            "🧠",
+            "??",
             "Full Diagnostics Scan",
             "Multi-agent diagnostic assistant with medication, safety, and readmission analysis.",
             ready=True,
         )
+        if is_doctor:
+            st.caption(doctor_trial_note("full_diagnostics"))
+        # On hosted builds the embedded diagnostic Station is replaced by the
+        # in-process Full Diagnostics page; the desktop launcher keeps the
+        # original bundled sub-application.
+        route = "general_diagnostics" if CLOUD_DEPLOY else "agentic_diagnostic"
+        if service_card_unlocked("full_diagnostics"):
+            if st.button("Open Full Diagnostics Scan", key="open_agentic_diagnostic", use_container_width=True):
+                st.session_state.active_page = route
+                st.rerun()
+        else:
+            service_pay_button("full_diagnostics")
+
+    def render_user_dashboard_card() -> None:
+        tool_card(
+            "👤",
+            "User Dashboard",
+            "Manage your profile, medical history, and family/life-stage health tracking (women, child, youth, geriatric).",
+            ready=True,
+        )
+        if st.button("Open User Dashboard", key="open_user_dashboard", use_container_width=True):
+            st.session_state.active_page = "user_dashboard"
+            st.rerun()
+
+    def render_search_patient_card() -> None:
+        tool_card(
+            "🔎",
+            "Search Patient",
+            "Search patient with ID, disease or symptoms.",
+            ready=True,
+        )
+        if st.button("Open Search Patient", key="open_patient_search", use_container_width=True):
+            st.session_state.active_page = "patient_search"
+            st.rerun()
+
+    def render_agentic_diagnostic_card() -> None:
+        tool_card(
+            "??",
+            "Full Diagnostics Scan",
+            "Multi-agent diagnostic assistant with medication, safety, and readmission analysis.",
+            ready=True,
+        )
+        if is_doctor:
+            st.caption(doctor_trial_note("full_diagnostics"))
         # On hosted builds the embedded diagnostic Station is replaced by the
         # in-process Full Diagnostics page; the desktop launcher keeps the
         # original bundled sub-application.
@@ -10229,6 +11154,72 @@ def dashboard_page() -> None:
                 render_card()
 
 
+def _render_past_diagnosis_box(user_id: str, user: dict[str, str]) -> None:
+    """Show saved diagnoses from medical history and the latest scan report."""
+    history = load_medical_history(user_id)
+    latest_report = load_latest_diagnostic_report(user_id)
+    conditions = clean_text(history.get("conditions"))
+    past_events = clean_text(history.get("past_events"))
+    report_content = clean_text(latest_report.get("report_content"))
+    generated_at = clean_text(latest_report.get("generated_at"))
+
+    with st.container(border=True):
+        st.subheader("Past Diagnosis")
+        st.caption(
+            "Saved from your medical history and your latest Full Diagnostics scan."
+        )
+
+        if not conditions and not past_events and not report_content:
+            st.info(
+                "No past diagnosis is saved yet. Add conditions or past events in "
+                "Medical History, or run a Full Diagnostics Scan."
+            )
+            return
+
+        left, right = st.columns(2, gap="large")
+        with left:
+            st.markdown("**Conditions / diagnoses**")
+            st.markdown(conditions or "_Not recorded_")
+        with right:
+            st.markdown("**Past medical events**")
+            st.markdown(past_events or "_Not recorded_")
+
+        if report_content:
+            st.markdown("---")
+            if generated_at:
+                st.caption(f"Latest Full Diagnostics report: {generated_at}")
+            with st.expander("View latest full diagnostic report", expanded=False):
+                st.markdown(report_content)
+
+            patient_info = latest_report.get("patient_info", {})
+            if not isinstance(patient_info, dict):
+                patient_info = {}
+            patient_info = {
+                **patient_info,
+                "patient_id": clean_text(user.get("user_id")) or user_id,
+                "patient_name": clean_text(user.get("full_name"))
+                or clean_text(user.get("username"))
+                or "Patient",
+                "patient_age": clean_text(user.get("age")),
+                "patient_gender": clean_text(user.get("gender")),
+            }
+            try:
+                report_pdf = _general_diagnostics_pdf(report_content, patient_info)
+                safe_user_id = re.sub(
+                    r"[^A-Za-z0-9_-]+", "_", clean_text(user_id) or "unknown"
+                )
+                st.download_button(
+                    "Download past diagnosis report (PDF)",
+                    data=report_pdf,
+                    file_name=f"past_diagnosis_{safe_user_id}.pdf",
+                    mime="application/pdf",
+                    key=f"download_past_diagnosis_{safe_user_id}",
+                    use_container_width=True,
+                )
+            except Exception as error:
+                st.caption(f"PDF download is unavailable: {error}")
+
+
 def user_dashboard_page() -> None:
     top_navigation("User Dashboard")
 
@@ -10262,6 +11253,9 @@ def user_dashboard_page() -> None:
 
     user = st.session_state.current_user
     user_id = clean_text(user.get("user_id"))
+
+    _render_past_diagnosis_box(user_id, user)
+
     profile_tab, history_tab, life_stage_tab = st.tabs(["👤 Profile", "🩺 Medical History", "🌿 Family & Life-Stage Health"])
 
     with profile_tab:
@@ -10422,8 +11416,10 @@ def logged_in_patient_identity() -> dict[str, object]:
     gender = clean_text(user.get("gender"))
     if gender not in {"Male", "Female", "Other", "Prefer not to say"}:
         gender = "Other"
-    is_doctor = clean_text(user.get("user_type")).casefold() == "doctor"
-    role = "Doctor" if is_doctor else "Patient"
+    user_type = clean_text(user.get("user_type"))
+    is_doctor = user_type.casefold() == "doctor"
+    is_clinic = is_clinic_user_type(user_type)
+    role = "Clinic" if is_clinic else "Doctor" if is_doctor else "Patient"
     return {
         "user_id": user_id,
         "name": name,
@@ -10641,6 +11637,12 @@ def general_diagnostics_page() -> None:
     if not allowed:
         render_payment_gate("full_diagnostics", identity, subscription)
         st.stop()
+    if message:
+        st.info(message)
+    if current_user_is_doctor() and not current_user_is_admin():
+        record_service_usage(str(identity["user_id"]), "full_diagnostics")
+    if message:
+        st.info(message)
 
     # On the hosted single-app build, render the very same Full Diagnostics
     # sidebar dashboard that the desktop build shows on port 8600. It is
@@ -10846,6 +11848,13 @@ def general_diagnostics_page() -> None:
         if not has_input:
             st.warning("Enter some clinical information or upload a supported file before analysis.")
         else:
+            if current_user_is_doctor() and not current_user_is_admin():
+                identity = logged_in_patient_identity()
+                access_ok, access_msg, _ = service_access_allowed(str(identity["user_id"]), "full_diagnostics")
+                if not access_ok:
+                    st.error(access_msg)
+                    st.stop()
+                record_service_usage(str(identity["user_id"]), "full_diagnostics")
             document_parts = [manual_documents.strip()] if manual_documents.strip() else []
             lab_parts = [manual_lab_data.strip()] if manual_lab_data.strip() else []
             image_parts = [image_findings.strip()] if image_findings.strip() else []
@@ -10973,6 +11982,16 @@ def general_diagnostics_page() -> None:
 def heart_disease_diagnosis_page() -> None:
     """Render the supplied HDD model inside the SMART CDSS interface."""
     top_navigation("Heart Disease Diagnosis")
+    identity = logged_in_patient_identity()
+    allowed, message, subscription = service_access_allowed(str(identity["user_id"]), "heart_disease")
+    if not allowed:
+        if st.button("Back to Dashboard", key="hd_back_blocked", type="tertiary"):
+            st.session_state.active_page = "dashboard"
+            st.rerun()
+        render_payment_gate("heart_disease", identity, subscription)
+        st.stop()
+    if message:
+        st.info(message)
 
     # Page-specific pastel pink palette requested for Heart Disease Diagnosis.
     st.markdown(
@@ -11121,6 +12140,13 @@ def heart_disease_diagnosis_page() -> None:
         [[patient_data[name] for name in HEART_DISEASE_FEATURES]],
         columns=HEART_DISEASE_FEATURES,
     )
+    if current_user_is_doctor() and not current_user_is_admin():
+        identity = logged_in_patient_identity()
+        access_ok, access_msg, _ = service_access_allowed(str(identity["user_id"]), "heart_disease")
+        if not access_ok:
+            st.error(access_msg)
+            st.stop()
+        record_service_usage(str(identity["user_id"]), "heart_disease")
     prediction = int(model.predict(input_frame)[0])
     probability = float(model.predict_proba(input_frame)[0][1]) * 100
 
@@ -11345,6 +12371,16 @@ def clinical_chatbot_page() -> None:
 
 def brain_stroke_diagnosis_page() -> None:
     top_navigation("Brain Stroke Diagnosis")
+    identity = logged_in_patient_identity()
+    allowed, message, subscription = service_access_allowed(str(identity["user_id"]), "brain_stroke")
+    if not allowed:
+        if st.button("Back to Dashboard", key="stroke_back_blocked", type="tertiary"):
+            st.session_state.active_page = "dashboard"
+            st.rerun()
+        render_payment_gate("brain_stroke", identity, subscription)
+        st.stop()
+    if message:
+        st.info(message)
 
     if st.button("← Back to Dashboard", key="stroke_back_dashboard"):
         st.session_state.active_page = "dashboard"

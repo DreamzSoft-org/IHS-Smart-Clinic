@@ -383,13 +383,14 @@ def _handle_pending_request(cb: dict, key: str, ctx: dict) -> None:
     try:
         req_url = str((req or {}).get("url") or "")
         payload = json.loads(result.get("text") or "{}")
-        if req_url.startswith("/agent/chat") and isinstance(payload, dict):
+        if isinstance(payload, dict):
             sid = payload.get("session_id")
             if sid:
                 st.session_state["cb_session_id"] = str(sid)
-            output = payload.get("output")
-            if isinstance(output, dict):
-                st.session_state["cb_last_chat_output"] = output
+            if req_url.startswith("/agent/chat"):
+                output = payload.get("output")
+                if isinstance(output, dict):
+                    st.session_state["cb_last_chat_output"] = output
         # Also remember key patient/appointment context from other endpoints.
         if isinstance(payload, dict):
             st.session_state.setdefault("cb_report_context", {})
@@ -714,33 +715,46 @@ def html_escape(text: str) -> str:
 
 def _render_discussion_report_box() -> None:
     session_id = str(st.session_state.get("cb_session_id") or "").strip()
-    with st.expander("📄 Discussion report (PDF)", expanded=False):
-        st.caption("Generate a PDF summary of this chatbot discussion (messages, key details, and a safety note).")
-        if not session_id:
-            st.info("Start a chat first. The report becomes available after the conversation has a session.")
-            return
-        user = st.session_state.get("current_user", {}) or {}
-        patient_id = str(user.get("user_id") or "patient-self")
-        patient_name = str(user.get("full_name") or patient_id)
-        try:
-            cb = ensure_chatbot_ready()
-            report = _collect_discussion_report(cb, session_id, patient_id)
-            pdf_bytes = _build_discussion_pdf(report, patient_name)
-            fname = f"ihs-chat-report-{patient_id}-{datetime.now().strftime('%Y%m%d-%H%M')}.pdf"
-            st.download_button(
-                "Download discussion report (PDF)",
-                data=pdf_bytes,
-                file_name=fname,
-                mime="application/pdf",
-                key=f"cb_report_dl_{session_id}",
-                use_container_width=True,
-            )
-            turns = len(report.get("history") or [])
-            st.caption(f"Session: {session_id} • Messages captured: {turns}")
-        except Exception as e:
-            st.warning("Could not generate the PDF report right now.")
-            with st.expander("Technical details"):
-                st.code(str(e))
+    if not session_id:
+        # Fallback: recover session id from last captured response.
+        last = st.session_state.get("cb_last_resp")
+        if isinstance(last, dict):
+            try:
+                payload = json.loads(last.get("text") or "{}")
+                if isinstance(payload, dict) and payload.get("session_id"):
+                    session_id = str(payload.get("session_id")).strip()
+                    st.session_state["cb_session_id"] = session_id
+            except Exception:
+                pass
+    st.markdown("#### Discussion report")
+    st.caption("Download a PDF summary of this chatbot discussion.")
+    if not session_id:
+        st.info("Send one chat message first. After the chat responds, this button will appear here.")
+        if st.button("Refresh report button", key="cb_report_refresh"):
+            st.rerun()
+        return
+    user = st.session_state.get("current_user", {}) or {}
+    patient_id = str(user.get("user_id") or "patient-self")
+    patient_name = str(user.get("full_name") or patient_id)
+    try:
+        cb = ensure_chatbot_ready()
+        report = _collect_discussion_report(cb, session_id, patient_id)
+        pdf_bytes = _build_discussion_pdf(report, patient_name)
+        fname = f"ihs-chat-report-{patient_id}-{datetime.now().strftime('%Y%m%d-%H%M')}.pdf"
+        st.download_button(
+            "Download discussion report (PDF)",
+            data=pdf_bytes,
+            file_name=fname,
+            mime="application/pdf",
+            key=f"cb_report_dl_{session_id}",
+            use_container_width=True,
+        )
+        turns = len(report.get("history") or [])
+        st.caption(f"Session: {session_id} • Messages captured: {turns}")
+    except Exception as e:
+        st.warning("Could not generate the PDF report right now.")
+        with st.expander("Technical details"):
+            st.code(str(e))
 
 
 # --- page ----------------------------------------------------------------------
@@ -845,8 +859,6 @@ def render_clinical_chatbot_page() -> None:
         st.session_state.active_page = "dashboard"
         st.rerun()
 
-    _render_discussion_report_box()
-
     try:
         cb = ensure_chatbot_ready()
     except Exception as exc:
@@ -878,6 +890,8 @@ def render_clinical_chatbot_page() -> None:
 
     key = f"cb_bridge::{'doctor' if is_doctor else 'patient'}::{pid}"
     _handle_pending_request(cb, key, ctx)
+
+    _render_discussion_report_box()
 
     _component()(
         patient_id=pid,
