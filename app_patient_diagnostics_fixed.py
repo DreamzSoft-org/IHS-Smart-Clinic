@@ -3755,22 +3755,37 @@ def get_legacy_users() -> list[dict[str, str]]:
     return legacy_users
 
 
+def _match_user_identifier(user: dict[str, str], normalized: str) -> bool:
+    return (
+        clean_text(user.get("user_id", "")).casefold() == normalized
+        or normalize_username(user.get("username", "")) == normalized
+        or normalize_email(user.get("email", "")) == normalized
+    )
+
+
 def find_user(identifier: str) -> dict[str, str] | None:
-    normalized = identifier.strip().lower()
+    normalized = clean_text(identifier).casefold()
+    if not normalized:
+        return None
 
     # Current account database first.
     for user in get_all_users():
-        if normalize_username(user.get("username", "")) == normalized:
+        if _match_user_identifier(user, normalized):
             return user
-        if normalize_email(user.get("email", "")) == normalized:
+
+    # Cache-bypass retry: after approvals/creates the cached sheet read can be stale.
+    try:
+        get_all_users.clear()
+    except Exception:
+        pass
+    for user in get_all_users():
+        if _match_user_identifier(user, normalized):
             return user
 
     # Backward compatibility for accounts made before the Users worksheet
     # migration.  These are moved into Users after a successful login.
     for user in get_legacy_users():
-        if normalize_username(user.get("username", "")) == normalized:
-            return user
-        if normalize_email(user.get("email", "")) == normalized:
+        if _match_user_identifier(user, normalized):
             return user
 
     return None
@@ -4242,8 +4257,8 @@ def login_page() -> None:
                 login_clinic_id = DEFAULT_CLINIC_ID
 
                 identifier = st.text_input(
-                    "Username or email",
-                    placeholder="Enter username or email",
+                    "Username, email, or User ID",
+                    placeholder="Enter username, email, or User ID (e.g. C-1001)",
                 )
                 password = st.text_input(
                     "Password",
@@ -4321,9 +4336,10 @@ def login_page() -> None:
                         else:
                             if not user:
                                 st.error(
-                                    "Account not found. If this is an older account, make sure the "
-                                    'original "User Registration Responses" worksheet is still in '
-                                    "the same Google spreadsheet."
+                                    "Account not found. Check the username/email/User ID and selected user type. "
+                                    "For newly approved clinic/doctor accounts, use the username shown in admin "
+                                    "approval (or the Clinic/Doctor ID). If this is an older account, make sure the "
+                                    'original "User Registration Responses" worksheet is still in the same Google spreadsheet.'
                                 )
                             else:
                                 st.error("Incorrect username, email, or password.")
@@ -9368,6 +9384,54 @@ def doctor_portal_page() -> None:
         st.rerun()
 
 
+def _render_clinic_accounts_tab() -> None:
+    """Admin view of approved clinic accounts."""
+    st.subheader("Clinic Accounts")
+    st.caption(
+        "Clinics approved from Registration Requests appear here. Click a clinic to view, "
+        "edit, or delete the account. Clinics sign in from the main login page using their "
+        "username/email and password."
+    )
+
+    clinics = [
+        user for user in get_all_users()
+        if is_clinic_user_type(user.get("user_type", ""))
+    ]
+    st.markdown(f"**Clinic accounts ({len(clinics)})**")
+    if not clinics:
+        st.info("No clinic accounts yet. Approve a clinic signup request to create one.")
+        return
+
+    st.caption("Click a clinic to see login details (including temporary password), edit the account, or delete it.")
+    for user in clinics:
+        clinic_id = clean_text(user.get("user_id"))
+        clinic_label = clean_text(user.get("clinic_name")) or clean_text(user.get("full_name")) or "Clinic"
+        with st.container(border=True):
+            name_col, open_col = st.columns([6, 1.2])
+            with name_col:
+                st.markdown(
+                    '<div class="ihs-doctor-card" style="background:#ffffff;border-radius:10px;padding:6px 8px;">'
+                    f'<div style="font-size:0.95rem;font-weight:700;color:#0f172a;">'
+                    f"{html.escape(clinic_label)}"
+                    f' <code style="color:#047857;font-size:0.82rem;">{html.escape(clinic_id)}</code>'
+                    f' &middot; {html.escape(clean_text(user.get("clinic_type")) or "Clinic")}</div>'
+                    f'<div style="font-size:0.76rem;color:#64748b;margin-top:3px;">'
+                    f"Owner: {html.escape(clean_text(user.get('owner_name')) or clean_text(user.get('full_name')) or 'N/A')} &middot; "
+                    f"Phone: {html.escape(clean_text(user.get('contact_info')) or 'N/A')} &middot; "
+                    f"Email: {html.escape(clean_text(user.get('email')) or 'N/A')}<br/>"
+                    f"Reg/Licence: {html.escape(clean_text(user.get('clinic_registration_no')) or 'N/A')} &middot; "
+                    f"Doctors: {html.escape(clean_text(user.get('clinic_doctors_count')) or 'N/A')} &middot; "
+                    f"Services: {html.escape(clean_text(user.get('clinic_services')) or 'N/A')}</div>"
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+            with open_col:
+                clinic_key = re.sub(r"[^a-z0-9]+", "_", clinic_id.casefold()).strip("_") or "clinic"
+                if st.button("Open details", key=f"open_clinic_{clinic_key}", use_container_width=True):
+                    st.session_state["account_detail_user_id"] = clinic_id
+                    st.rerun()
+
+
 def _render_doctor_accounts_tab() -> None:
     st.subheader("Doctor Accounts (PMDC login)")
     st.caption(
@@ -9859,6 +9923,7 @@ def admin_page() -> None:
         "Commissions",
         "Clinic Requests",
         "Doctor Accounts",
+        "Clinic Accounts",
         "Patient Clinics",
         "Doctor Clinics",
     ]
@@ -9900,6 +9965,8 @@ def admin_page() -> None:
         _render_clinic_requests_tab()
     elif active_admin_tab == "Doctor Accounts":
         _render_doctor_accounts_tab()
+    elif active_admin_tab == "Clinic Accounts":
+        _render_clinic_accounts_tab()
     elif active_admin_tab == "Patient Clinics":
         _render_patient_clinic_requests_tab()
     elif active_admin_tab == "Doctor Clinics":
