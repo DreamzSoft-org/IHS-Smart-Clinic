@@ -4598,7 +4598,7 @@ PRICING_PLANS = {
         ("Specialist consultation / patient", "Clinic shares 20% revenue with IHS", 2500, "clinic_doctor_specialist"),
     ],
     "doctor": [
-        ("Doctor signup", "Free for some time; 30% revenue share with IHS", 0, "doctor_signup_trial"),
+        ("Doctor signup", "Free for some time", 0, "doctor_signup_trial"),
         ("Full initial AI diagnostics / patient", "Charged after trial period ends", 560, "doctor_ai_diagnostics"),
         ("Specialty AI diagnostics / patient", "Charged after trial period ends", 560, "doctor_specialty_diagnostics"),
         ("Appointment booking", "30% of the consultation fee shared with IHS", 0, "doctor_appointment_booking"),
@@ -4731,7 +4731,7 @@ def render_pricing_plans(context: str = "login") -> None:
         with column:
             rows = PRICING_PLANS[tab_name]
             trial_note = {
-                "doctor": "Doctor signup is free for some time with 30% revenue share to IHS. AI services are charged after the trial period ends.",
+                "doctor": "Doctor signup is free for some time. AI services are charged after the trial period ends.",
                 "clinic": "Clinic registration: Rs. 14,000 (100 patient slots). Services unlock: Rs. 28,000 after registration (usage limit to be confirmed). Clinic shares 20% revenue with IHS; each patient Rs. 280 registration also adds to IHS revenue.",
                 "patient": "Each patient registers at Rs. 280. Service unlock charges apply after registration.",
             }.get(tab_name, "")
@@ -6965,7 +6965,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         )
     elif is_doctor_signup:
         st.caption(
-            "Doctor signup is free for some time with 30% revenue share to IHS. AI services are charged after the trial period ends. "
+            "Doctor signup is free for some time. AI services are charged after the trial period ends. "
             "Fields marked * are required; the clinic verifies your PMDC No. before creating your login."
         )
     else:
