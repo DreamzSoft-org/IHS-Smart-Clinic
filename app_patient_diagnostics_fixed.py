@@ -1629,6 +1629,9 @@ CLINIC_TYPE_OPTIONS = [
     "Smart E-Lab",
     "Smart E-Pharmacy",
     "Smart Hospital",
+    "Kiosk Clinic",
+    "Clinic-in-Box",
+    "In-person clinic (own doctors, linked with IHS AI-Cloud)",
     "Other Clinic",
 ]
 
@@ -4468,7 +4471,7 @@ def login_page() -> None:
                         <div style="font-weight:800; color:#92400e; text-transform:uppercase; font-size:0.72rem; letter-spacing:.08em;">Signup &amp; Registration</div>
                         <div style="font-size:1.15rem; font-weight:800; color:#0f172a; margin:4px 0 6px 0;">Patient Registration; <span style="color:#b45309;">Rs. 280</span> <span style="font-size:0.75rem; font-weight:600; color:#64748b;">one time only</span></div>
                         <div style="font-size:0.78rem; color:#78350f; line-height:1.5; margin-bottom:6px;">
-                            The clinic creates your account after you submit your details below and pay this fee.
+                            Each patient registers at Rs. 280. After registration, service unlock charges apply.
                             Transfer Rs. 280 to the bank account shown after submission, then upload the receipt
                             for confirmation (or send it on WhatsApp) with the reference shown; the clinic
                             verifies and creates your login.
@@ -4586,18 +4589,19 @@ PRICING_PLANS = {
         ("Doctor consultation; Specialist", "Chat / Telephonic / Video / In-patient / Home visit", 2500, "doctor_specialist"),
     ],
     "clinic": [
-        ("100 registration slots", "Per 100 slots; pay once", 14000, "clinic_slot_bundle"),
-        ("Screening & records (100 patients)", "Screening + records for 100 patients", 28000, "clinic_records_bundle"),
-        ("Full initial diagnostics / patient", "Clinic pays IHS", 560, "clinic_diagnostics"),
-        ("Specialty diagnostics / patient", "Clinic pays IHS", 560, "clinic_specialty_diagnostics"),
-        ("Appointment booking / patient", "Clinic pays IHS", 280, "clinic_appointment_booking"),
-        ("GP consultation / patient", "Clinic pays IHS 20% of GP fee", 1000, "clinic_doctor_gp"),
-        ("Specialist consultation / patient", "Clinic pays IHS 20% of specialist fee", 2500, "clinic_doctor_specialist"),
+        ("Clinic registration (100 patient slots)", "Rs. 14,000 registration; includes 100 patient slots", 14000, "clinic_slot_bundle"),
+        ("Services unlock (100 patients)", "Rs. 28,000 after registration; usage limit to be confirmed", 28000, "clinic_records_bundle"),
+        ("Full initial diagnostics / patient", "Clinic pays IHS (20% revenue share applies)", 560, "clinic_diagnostics"),
+        ("Specialty diagnostics / patient", "Clinic pays IHS (20% revenue share applies)", 560, "clinic_specialty_diagnostics"),
+        ("Appointment booking / patient", "Clinic pays IHS (20% revenue share applies)", 280, "clinic_appointment_booking"),
+        ("GP consultation / patient", "Clinic shares 20% revenue with IHS", 1000, "clinic_doctor_gp"),
+        ("Specialist consultation / patient", "Clinic shares 20% revenue with IHS", 2500, "clinic_doctor_specialist"),
     ],
     "doctor": [
-        ("Full initial AI diagnostics / patient", "Billed to the doctor", 560, "doctor_ai_diagnostics"),
-        ("Specialty AI diagnostics / patient", "Billed to the doctor", 560, "doctor_specialty_diagnostics"),
-        ("Appointment booking", "30% of the consultation fee", 0, "doctor_appointment_booking"),
+        ("Doctor signup", "Free for some time; 30% revenue share with IHS", 0, "doctor_signup_trial"),
+        ("Full initial AI diagnostics / patient", "Charged after trial period ends", 560, "doctor_ai_diagnostics"),
+        ("Specialty AI diagnostics / patient", "Charged after trial period ends", 560, "doctor_specialty_diagnostics"),
+        ("Appointment booking", "30% of the consultation fee shared with IHS", 0, "doctor_appointment_booking"),
     ],
 }
 
@@ -4726,11 +4730,11 @@ def render_pricing_plans(context: str = "login") -> None:
     for tab_name, column in zip(["patient", "clinic", "doctor"], tabs):
         with column:
             rows = PRICING_PLANS[tab_name]
-            trial_note = (
-                "Doctors and Smart Clinics join free on trial (1-6 months) and pay later."
-                if tab_name == "doctor"
-                else ""
-            )
+            trial_note = {
+                "doctor": "Doctor signup is free for some time with 30% revenue share to IHS. AI services are charged after the trial period ends.",
+                "clinic": "Clinic registration: Rs. 14,000 (100 patient slots). Services unlock: Rs. 28,000 after registration (usage limit to be confirmed). Clinic shares 20% revenue with IHS; each patient Rs. 280 registration also adds to IHS revenue.",
+                "patient": "Each patient registers at Rs. 280. Service unlock charges apply after registration.",
+            }.get(tab_name, "")
             if trial_note:
                 st.caption(trial_note)
             st.markdown('<div>', unsafe_allow_html=True)
@@ -4750,7 +4754,7 @@ def render_pricing_plans(context: str = "login") -> None:
                         st.session_state["paying_for"] = (tab_name,
                             (label, note, price, service_key))
                 else:
-                    cols[2].caption("30% on booking")
+                    cols[2].caption("Free / share")
             st.markdown("</div>", unsafe_allow_html=True)
 
             selected = st.session_state.get("paying_for")
@@ -6487,8 +6491,8 @@ def render_signup_form(widget_prefix: str, auto_login: bool = False) -> None:
                             text-transform:uppercase;">Registration fee</div>
                 <div style="font-size:1.6rem; font-weight:800; color:#0f172a; margin:4px 0;">Rs. 280<span style="font-size:0.9rem; font-weight:600; color:#64748b;">, one time only</span></div>
                 <div style="font-size:0.82rem; color:#78350f;">
-                    Pay once to activate your patient account. Admin confirms payment
-                    and unlocks all services. Transfer to Askari A/C 07250200024687;
+                    Each patient registers at Rs. 280. After registration, service unlock charges apply.
+                    Admin confirms payment and activates the account. Transfer to Askari A/C 07250200024687;
                     Smart E-Health (SMC-PVT) LTD; then upload the receipt for confirmation
                     (or send it on WhatsApp) with the reference shown after sign-up.
                 </div>
@@ -6715,9 +6719,9 @@ def _registration_payment_dialog(info: dict[str, str], prefix: str) -> None:
         st.info(
             f"**Request received.** Your reference is `{request_id}`. Save it; IHS needs it "
             "to verify your clinic details.\n\n"
-            "**Next step:** IHS checks the clinic registration and owner CNIC, then creates "
-            "your clinic login. Clinics join free on trial. Your Clinic ID (starts with "
-            "**C-**), username and temporary password are sent on WhatsApp."
+            "**Next step:** IHS checks the clinic registration and owner CNIC, then confirms "
+            "registration/payment (Rs. 14,000 for 100 patient slots; services unlock Rs. 28,000 after registration, usage limit to be confirmed) "
+            "and creates your clinic login. Your Clinic ID (starts with **C-**), username and temporary password are sent on WhatsApp."
         )
         st.markdown(
             f"""
@@ -6908,7 +6912,7 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
         "Register as *",
         ["Patient", "Doctor", PUBLIC_CLINIC_SIGNUP_ROLE],
         key=f"{prefix}_role",
-        help="Patients pay Rs. 280 once; doctors and clinics join free on trial.",
+        help="Patient registration Rs. 280. Doctor signup free for a trial period (30% revenue share). Clinic registration Rs. 14,000 for 100 patient slots.",
     )
     is_clinic_signup = signup_role == PUBLIC_CLINIC_SIGNUP_ROLE
     is_doctor_signup = signup_role == "Doctor"
@@ -6956,13 +6960,13 @@ def render_public_patient_registration(prefix: str = "public_patient") -> None:
             unsafe_allow_html=True,
         )
         st.caption(
-            "Clinics join free on trial. IHS checks the registration and owner CNIC "
-            "before creating a Clinic ID (starts with C-)."
+            "Clinic registration is Rs. 14,000 for 100 patient slots (services unlock Rs. 28,000 after registration; usage limit to be confirmed). "
+            "Clinic shares 20% revenue with IHS. IHS checks registration and owner CNIC before creating a Clinic ID (starts with C-)."
         )
     elif is_doctor_signup:
         st.caption(
-            "Doctors join free on trial. Fields marked * are required; the clinic "
-            "verifies your PMDC No. before creating your login."
+            "Doctor signup is free for some time with 30% revenue share to IHS. AI services are charged after the trial period ends. "
+            "Fields marked * are required; the clinic verifies your PMDC No. before creating your login."
         )
     else:
         st.caption(
@@ -8594,7 +8598,7 @@ def _registration_approve_dialog(
             f"Request `{request_id}` - owner {name} - "
             f"{clean_text(row.get('clinic_type')) or 'clinic'}. A Clinic ID "
             "(starts with C-), username and temporary password are generated "
-            "automatically. Clinics join free on trial."
+            "automatically. Confirm registration/payment terms (Rs. 14,000 / 100 patient slots; Rs. 28,000 services unlock after registration) before approving."
         )
     elif is_doctor:
         st.markdown(f"Create the doctor account for **{name}**?")
@@ -11138,7 +11142,7 @@ def _render_clinic_overview_tab(
             <h1>{html.escape(clinic_label)}</h1>
             <p>Clinic ID: <b>{html.escape(clean_text(user.get('user_id')))}</b>
                &nbsp;|&nbsp; {html.escape(clean_text(user.get('clinic_type')) or 'Clinic')}
-               &nbsp;|&nbsp; Free on trial</p>
+               &nbsp;|&nbsp; 100 patient slots plan</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -11545,7 +11549,10 @@ def _render_clinic_profile_tab(user: dict[str, str], data: dict) -> None:
             """,
             unsafe_allow_html=True,
         )
-        st.caption("Clinics join free on trial. IHS will contact you about paid plans later.")
+        st.caption(
+            "Clinic registration: Rs. 14,000 (100 patient slots). Services unlock: Rs. 28,000 after registration "
+            "(usage limit to be confirmed). Clinic shares 20% revenue with IHS; each patient Rs. 280 registration also adds to IHS revenue."
+        )
 
     _clinic_credentials_card(user)
 
