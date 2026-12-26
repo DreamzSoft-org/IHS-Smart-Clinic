@@ -1,14 +1,8 @@
+[browser]
+gatherUsageStats = false
+
+[server]
+headless = true
+
 [theme]
 base = "light"
-primaryColor = "#ff4b4b"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f8fafc"
-textColor = "#0f172a"
-font = "sans serif"
-
-# Deployed apps don't need inotify-based watching, and on Streamlit
-# Community Cloud the default watcher fills the log with "inotify watch
-# limit reached" tracebacks (the OS limit is hit on large repos). Polling
-# uses no inotify watches, keeps auto-reload working, and removes that noise.
-[server]
-fileWatcherType = "poll"
