@@ -19,6 +19,7 @@ import urllib.parse
 
 import requests
 import streamlit as st
+from streamlit.components.v1 import html as components_html
 
 st.set_page_config(
     page_title="SMART Clinic",
@@ -136,9 +137,16 @@ else:
         "Open full app ↗</a></div></div>",
         unsafe_allow_html=True,
     )
-    st.markdown(
-        f"<iframe src='{safe_frame_url}' title='IHS Smart Clinic' "
-        "style='width:100%;height:calc(100vh - 52px);border:0;display:block;' "
-        "allow='clipboard-read; clipboard-write'></iframe>",
-        unsafe_allow_html=True,
-    )
+    # st.markdown strips <iframe> via DOMPurify. Use st.iframe on Streamlit >= 1.67,
+    # with a components.html fallback for older installations.
+    if hasattr(st, "iframe"):
+        st.iframe(frame_url, height="stretch")
+    else:
+        components_html(
+            "<style>html,body{margin:0;padding:0;overflow:hidden;}"
+            "iframe{display:block;width:100%;height:100vh;border:0;}</style>"
+            f"<iframe src='{safe_frame_url}' title='IHS Smart Clinic' "
+            "allow='clipboard-read; clipboard-write'></iframe>",
+            height=1000,
+            scrolling=False,
+        )
