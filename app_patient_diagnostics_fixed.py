@@ -1,8 +1,9 @@
-"""IHS x Sehat Plus — Frontend entry page.
+"""IHS x Sehat Plus — Frontend page.
 
-This app is the client-facing frontend. Login, registration requests and the
-full application are served by the backend app deployed under the developer's
-account. No data, credentials or backend code are stored here.
+This page stays on the client's URL and displays the backend app (login,
+registration requests, dashboard, etc.) inside a full-width frame. All logic,
+data and credentials live in the backend app deployed under the developer's
+account.
 
 Set in .streamlit/secrets.toml or Streamlit Cloud -> App settings -> Secrets:
 
@@ -16,10 +17,11 @@ import os
 import urllib.parse
 
 import streamlit as st
+from streamlit.components.v1 import html as components_html
 
 st.set_page_config(
     page_title="IHS × Sehat Plus",
-    layout="centered",
+    layout="wide",
     initial_sidebar_state="collapsed",
 )
 
@@ -29,7 +31,7 @@ st.markdown(
     [data-testid="stHeader"], [data-testid="stSidebar"],
     [data-testid="stToolbar"], footer { display: none; }
     .block-container { padding: 0 !important; max-width: 100% !important; }
-    .stApp { background: #f4f7fb; }
+    .stApp { background: #f8fafc; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -53,7 +55,7 @@ def _backend_config() -> tuple[str, str]:
 BACKEND_URL, ACCESS_TOKEN = _backend_config()
 
 
-def _backend_link(view: str | None = None) -> str:
+def _app_url(view: str | None = None) -> str:
     params = {
         key: value
         for key, value in st.query_params.items()
@@ -61,52 +63,62 @@ def _backend_link(view: str | None = None) -> str:
     }
     if view:
         params["view"] = view
+    elif st.query_params.get("view"):
+        params["view"] = st.query_params.get("view")
     if ACCESS_TOKEN:
         params["access_token"] = ACCESS_TOKEN
     suffix = ("?" + urllib.parse.urlencode(params)) if params else ""
-    return html.escape(BACKEND_URL + suffix, quote=True)
+    return BACKEND_URL + suffix
+
+
+def _message(title: str, body: str) -> None:
+    st.markdown(
+        "<div style='min-height:85vh;display:flex;align-items:center;justify-content:center;"
+        "font-family:system-ui,sans-serif;padding:20px;'>"
+        "<div style='background:#fff;border:1px solid #e5e7eb;border-radius:14px;"
+        "padding:28px 32px;max-width:460px;width:100%;text-align:center;'>"
+        f"<div style='font-size:1.1rem;font-weight:700;color:#0f172a;margin-bottom:8px;'>{title}</div>"
+        f"<div style='font-size:.9rem;color:#4b5563;line-height:1.5;'>{body}</div>"
+        "</div></div>",
+        unsafe_allow_html=True,
+    )
 
 
 if not BACKEND_URL.startswith(("https://", "http://")):
-    st.markdown(
-        "<div style='min-height:90vh;display:flex;align-items:center;justify-content:center;"
-        "font-family:system-ui,sans-serif;padding:20px;'>"
-        "<div style='background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:28px;"
-        "max-width:440px;text-align:center;'>"
-        "<div style='font-weight:700;font-size:1.1rem;color:#0f172a;margin-bottom:8px;'>"
-        "IHS × Sehat Plus</div>"
-        "<div style='color:#4b5563;font-size:.9rem;'>Backend is not configured."
-        " Add <code>[backend] url</code> and <code>access_token</code> in secrets.</div>"
-        "</div></div>",
-        unsafe_allow_html=True,
+    _message(
+        "Backend not configured",
+        "Add <code>[backend] url</code> and <code>access_token</code> in this app's secrets.",
     )
 else:
-    sign_in = _backend_link("login")
-    register = _backend_link("register")
-    full_app = _backend_link()
+    frame_url = _app_url()
+    safe_frame = html.escape(frame_url, quote=True)
+    safe_signin = html.escape(_app_url("login"), quote=True)
+    safe_register = html.escape(_app_url("register"), quote=True)
 
+    # Small header stays on the client's URL; the backend app fills the page below it.
     st.markdown(
-        "<div style='min-height:92vh;display:flex;align-items:center;justify-content:center;"
-        "font-family:system-ui,-apple-system,sans-serif;padding:20px;'>"
-        "<div style='background:#ffffff;border:1px solid #e5e7eb;border-radius:16px;"
-        "padding:36px 34px;max-width:440px;width:100%;text-align:center;"
-        "box-shadow:0 4px 20px rgba(15,23,42,.06);'>"
-        "<div style='width:64px;height:64px;border-radius:16px;background:#e0f2fe;color:#0369a1;"
-        "display:flex;align-items:center;justify-content:center;font-size:1.7rem;font-weight:700;"
-        "margin:0 auto 16px;'>IHS</div>"
-        "<div style='font-size:1.4rem;font-weight:700;color:#0f172a;margin-bottom:6px;'>"
-        "IHS × Sehat Plus</div>"
-        "<div style='font-size:.9rem;color:#64748b;margin-bottom:26px;'>"
-        "Smart Clinic &amp; AI Healthcare Platform</div>"
-        f"<a href='{sign_in}' style='display:block;background:#0284c7;color:#ffffff;"
-        "padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:600;"
-        "font-size:.95rem;margin-bottom:12px;'>Sign in ↗</a>"
-        f"<a href='{register}' style='display:block;background:#ffffff;color:#0369a1;"
-        "border:1px solid #bae6fd;padding:12px 18px;border-radius:10px;text-decoration:none;"
-        "font-weight:600;font-size:.95rem;margin-bottom:18px;'>"
-        "Submit registration request ↗</a>"
-        f"<a href='{full_app}' style='font-size:.82rem;color:#64748b;"
-        "text-decoration:none;'>Open full application ↗</a>"
-        "</div></div>",
+        "<div style='height:48px;background:#ffffff;border-bottom:1px solid #e5e7eb;"
+        "display:flex;align-items:center;justify-content:space-between;padding:0 18px;"
+        "font-family:system-ui,-apple-system,sans-serif;'>"
+        "<div style='font-weight:700;font-size:.95rem;color:#0f172a;'>IHS × Sehat Plus</div>"
+        "<div style='display:flex;gap:16px;align-items:center;'>"
+        f"<a href='{safe_signin}' target='_blank' rel='noopener'"
+        "style='font-size:.8rem;color:#2563eb;text-decoration:none;font-weight:600;'>Sign in ↗</a>"
+        f"<a href='{safe_register}' target='_blank' rel='noopener'"
+        "style='font-size:.8rem;color:#2563eb;text-decoration:none;font-weight:600;'>"
+        "Request registration ↗</a></div></div>",
         unsafe_allow_html=True,
     )
+
+    # st.markdown strips <iframe>; use st.iframe (Streamlit >= 1.67) or the
+    # component HTML fallback so the backend login/app renders on this page.
+    if hasattr(st, "iframe"):
+        st.iframe(frame_url, height=900)
+    else:
+        components_html(
+            "<style>html,body{margin:0;padding:0;overflow:hidden;}"
+            "iframe{display:block;width:100%;height:100vh;border:0;}</style>"
+            f"<iframe src='{safe_frame}' title='IHS Smart Clinic'></iframe>",
+            height=900,
+            scrolling=False,
+        )
